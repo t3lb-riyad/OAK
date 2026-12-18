@@ -1,0 +1,268 @@
+import java.awt.AlphaComposite;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.GradientPaint;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.List;
+import javax.swing.ImageIcon;
+import javax.swing.JButton;
+import javax.swing.JPanel;
+import javax.swing.Timer;
+
+/** Intro cutscene: animated characters and a word-wrapped typewriter dialogue. */
+public class CutscenePanel extends JPanel {
+
+    private static final String[][] LINES = {
+        { "Professor", "Students, monsters have invaded our university! We must unite to save it." },
+        { "Riyad", "Then let's fight through them together. I'll strike first!" },
+        { "Riham", "I'll keep our team going. Just point me at the challenge!" },
+        { "Meriem", "And I'll make sure we reach the final stage. OAK stands united!" }
+    };
+
+    private final GameWindow game;
+    private final Timer typeTimer;
+    private final Timer bobTimer;
+    private final JButton startButton;
+
+    private int lineIndex = 0;
+    private int charIndex = 0;
+    private int bobTick = 0;
+    private String typedText = "";
+    private boolean lineComplete = false;
+
+    public CutscenePanel(GameWindow game) {
+        this.game = game;
+        setLayout(null);
+        setPreferredSize(new java.awt.Dimension(GameWindow.CANVAS_WIDTH, GameWindow.CANVAS_HEIGHT));
+
+        JButton continueButton = createImageButton("continue.png", 150, 50, 1050, 616);
+        continueButton.addActionListener(e -> advanceOrFinish());
+        add(continueButton);
+
+        startButton = createImageButton("start.png", 150, 50, 880, 616);
+        startButton.addActionListener(e -> game.showMenu());
+        startButton.setVisible(false);
+        add(startButton);
+
+        JButton skipButton = createStoneButton("Skip", 1130, 18, 110, 34);
+        skipButton.addActionListener(e -> game.showMenu());
+        add(skipButton);
+
+        typeTimer = new Timer(25, e -> advanceTyping());
+        bobTimer = new Timer(40, e -> {
+            bobTick++;
+            repaint();
+        });
+    }
+
+    public void onShow() {
+        stopTimers();
+        lineIndex = 0;
+        charIndex = 0;
+        typedText = "";
+        lineComplete = false;
+        startButton.setVisible(false);
+        typeTimer.start();
+        bobTimer.start();
+        repaint();
+    }
+
+    public void stopTimers() {
+        typeTimer.stop();
+        bobTimer.stop();
+    }
+
+    private void advanceTyping() {
+        String full = LINES[lineIndex][1];
+        if (charIndex >= full.length()) {
+            typeTimer.stop();
+            return;
+        }
+        charIndex++;
+        typedText = full.substring(0, charIndex);
+        if (charIndex == full.length()) {
+            lineComplete = true;
+            typeTimer.stop();
+            if (lineIndex == LINES.length - 1) {
+                startButton.setVisible(true);
+            }
+        }
+        repaint();
+    }
+
+    private void advanceOrFinish() {
+        String full = LINES[lineIndex][1];
+        if (!lineComplete) {
+            charIndex = full.length();
+            typedText = full;
+            lineComplete = true;
+            typeTimer.stop();
+            if (lineIndex == LINES.length - 1) {
+                startButton.setVisible(true);
+            }
+        } else if (lineIndex < LINES.length - 1) {
+            lineIndex++;
+            charIndex = 0;
+            typedText = "";
+            lineComplete = false;
+            typeTimer.start();
+        }
+        repaint();
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        Graphics2D g2 = (Graphics2D) g.create();
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            drawBackground(g2);
+            drawCast(g2);
+            drawDialogue(g2);
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    private void drawBackground(Graphics2D g2) {
+        BufferedImage background = game.getAssetManager()
+                .getScaledImage("bg_cutscene.jpg", GameWindow.CANVAS_WIDTH, GameWindow.CANVAS_HEIGHT);
+        if (background != null) {
+            g2.drawImage(background, 0, 0, null);
+        } else {
+            g2.setPaint(new GradientPaint(0, 0, new Color(40, 30, 26),
+                    0, GameWindow.CANVAS_HEIGHT, new Color(18, 20, 28)));
+            g2.fillRect(0, 0, GameWindow.CANVAS_WIDTH, GameWindow.CANVAS_HEIGHT);
+        }
+        g2.setColor(new Color(0, 0, 0, 70));
+        g2.fillRect(0, 0, GameWindow.CANVAS_WIDTH, GameWindow.CANVAS_HEIGHT);
+    }
+
+    private void drawCast(Graphics2D g2) {
+        int bob = (int) Math.round(Math.sin(bobTick * 0.08) * 4);
+        drawHero(g2, "char_riyad.png", 90 + bob, 210, 190, 215, 1);
+        drawHero(g2, "char_riham.png", 300 - bob, 220, 190, 215, 2);
+        drawHero(g2, "char_meriem.png", 510 + bob, 225, 190, 215, 3);
+        drawHero(g2, "char_professor.png", 915, 190 + bob, 230, 250, 0);
+    }
+
+    private void drawHero(Graphics2D g2, String file, int x, int y, int w, int h, int speakerIndex) {
+        BufferedImage image = game.getAssetManager().getScaledImageFit(file, w, h);
+        float alpha = speakerIndex == lineIndex ? 1.0f : 0.82f;
+        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
+        if (image != null) {
+            g2.drawImage(image, x + (w - image.getWidth()) / 2, y + (h - image.getHeight()) / 2, null);
+        } else {
+            drawFallbackFigure(g2, x, y, w, h);
+        }
+        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1.0f));
+    }
+
+    private void drawFallbackFigure(Graphics2D g2, int x, int y, int w, int h) {
+        g2.setColor(new Color(90, 96, 104));
+        g2.fillRoundRect(x + w / 4, y + h / 5, w / 2, h / 2, 24, 24);
+        g2.fillRoundRect(x + w / 5, y + h / 2, w * 3 / 5, h / 2, 24, 24);
+    }
+
+    private void drawDialogue(Graphics2D g2) {
+        int x = 40;
+        int y = 470;
+        int w = 1200;
+        int h = 210;
+        g2.setColor(new Color(12, 16, 22, 225));
+        g2.fillRoundRect(x, y, w, h, 22, 22);
+        g2.setColor(new Color(255, 215, 0));
+        g2.setStroke(new java.awt.BasicStroke(2f));
+        g2.drawRoundRect(x, y, w, h, 22, 22);
+
+        String speaker = LINES[lineIndex][0];
+        g2.setFont(new Font("SansSerif", Font.BOLD, 22));
+        g2.setColor(new Color(255, 220, 70));
+        g2.drawString("◆ " + speaker, x + 26, y + 38);
+
+        g2.setFont(new Font("SansSerif", Font.PLAIN, 20));
+        g2.setColor(Color.WHITE);
+        FontMetrics fm = g2.getFontMetrics();
+        List<String> wrapped = wrapText(g2, typedText, w - 60);
+        int lineY = y + 74;
+        for (String line : wrapped) {
+            g2.drawString(line, x + 28, lineY);
+            lineY += fm.getHeight() + 4;
+        }
+        if (lineComplete) {
+            g2.setColor(new Color(180, 190, 200));
+            g2.setFont(new Font("SansSerif", Font.ITALIC, 14));
+            g2.drawString(lineIndex == LINES.length - 1
+                    ? "Press START to continue" : "Press CONTINUE to continue", x + 28, y + h - 16);
+        }
+    }
+
+    private List<String> wrapText(Graphics2D g2, String text, int maxWidth) {
+        List<String> lines = new ArrayList<>();
+        FontMetrics fm = g2.getFontMetrics();
+        StringBuilder current = new StringBuilder();
+        for (String word : text.split(" ")) {
+            String candidate = current.length() == 0 ? word : current + " " + word;
+            if (fm.stringWidth(candidate) > maxWidth && current.length() > 0) {
+                lines.add(current.toString());
+                current = new StringBuilder(word);
+            } else {
+                current = new StringBuilder(candidate);
+            }
+        }
+        if (current.length() > 0) {
+            lines.add(current.toString());
+        }
+        return lines;
+    }
+
+    private JButton createImageButton(String file, int w, int h, int x, int y) {
+        BufferedImage normal = game.getAssetManager().getScaledImageFit(file, w, h);
+        JButton button = new JButton();
+        if (normal != null) {
+            button.setIcon(new ImageIcon(normal));
+        } else {
+            button.setText(file.equals("start.png") ? "START" : "CONTINUE");
+            styleStone(button);
+        }
+        button.setBounds(x, y, w, h);
+        button.setContentAreaFilled(false);
+        button.setBorderPainted(false);
+        button.setFocusPainted(false);
+        button.setOpaque(false);
+        button.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                button.setForeground(new Color(255, 220, 40));
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                button.setForeground(Color.WHITE);
+            }
+        });
+        return button;
+    }
+
+    private JButton createStoneButton(String text, int x, int y, int w, int h) {
+        JButton button = new JButton(text);
+        styleStone(button);
+        button.setBounds(x, y, w, h);
+        return button;
+    }
+
+    private void styleStone(JButton button) {
+        button.setFont(new Font("SansSerif", Font.BOLD, 14));
+        button.setForeground(Color.WHITE);
+        button.setBackground(new Color(96, 102, 110));
+        button.setBorder(javax.swing.BorderFactory.createLineBorder(new Color(200, 205, 210), 2, true));
+        button.setFocusPainted(false);
+    }
+}

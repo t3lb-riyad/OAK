@@ -1,0 +1,30 @@
+printf("Hello world");
+System.out.println("OAK");
+int score = 100;
+public class Hero {}
+return true;
+for(int i = 0; i < 10; i++)
+if(health == 0)
+private String name;
+void attack(){}
+import java.util.Scanner;
+System.out.println("ٌRTB");
+double speed = 1.5;
+if(lives > 0) respawn();
+String playerName = "RHM";
+import java.util.ArrayList;
+boolean isJumping = false;
+switch(level) { case 1: break; }
+public static void main(String[] args)
+System.out.println("MRM");
+float gravity = 9.8f;
+System.out.print("hello world!");
+int number = 8;
+int cube = number * number * number;
+int sum = 0;
+if(number % 2 != 0)
+boolean isPositive = number > 0;
+int year = 2027;
+int factorial = 1;
+for(int i = 1; i <= 5; i++)
+double average = (a + b + c) / 3.0;

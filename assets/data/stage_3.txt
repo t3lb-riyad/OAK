@@ -1,0 +1,30 @@
+What is the capital of Japan?|TOKYO
+Which gas do plants absorb?|CARBON
+What is the hardest natural substance?|DIAMOND
+Which animal has three hearts?|OCTOPUS
+Which planet has the most famous ring system?|SATURN
+What instrument has 88 keys?|PIANO
+Which artist painted the Mona Lisa?|LEONARDO
+Which element has the chemical symbol Au?|GOLD
+What is the name of the galaxy containing Earth?|MILKYWAY
+What is the smallest country in the world?|VATICAN
+What is the largest country in Africa? | Algeria
+What is the brain of a computer?| Cpu
+What is five plus four? | nine 
+Which planet is called the Red Planet? | mars
+Is the Sun a star? (yes or no ) | yes
+RTBONTOP ? (YES) | yes 
+Does the Moon produce its own light? | no 
+What do bees make? | honey 
+What is the largest planet? | Jupiter
+Which animal is the king of the jungle? | lion
+What is the word that contains all the letters of the alphabet? | The alphabet
+What is the capital of Kuwait? | Kuwait 
+Does methane gas have an odor? | No
+Where does a computer store information temporarily? | RAM
+What is the √144? | 12
+How many chromosomes are in a normal human body? | 46
+Is rtb,rhm,mrm the best group in the world(YES)? | Yes
+Which programming language does the class Scanner belong to? | Java
+Who won the 2018 World Cup? | France
+Who invented the light bulb? | Thomas Edison

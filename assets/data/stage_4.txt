@@ -1,0 +1,30 @@
+1|one
+2|two
+3|three
+5|five
+6|six
+8|eight
+9|nine
+12|twelve
+14|fourteen
+15|fifteen
+18|eighteen
+20|twenty
+27|twenty seven
+33|thirty three
+34|thirty four
+39|thirty nine
+45|forty five
+50|fifty
+56|fifty six
+58|fifty eight
+64|sixty four
+67|sixty seven
+72|seventy two
+77|seventy seven
+81|eighty one
+88|eighty eight
+91|ninety one
+98|ninety eight
+99|ninety nine
+100|one hundred
