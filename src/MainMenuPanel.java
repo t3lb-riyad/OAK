@@ -1,6 +1,7 @@
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
@@ -26,7 +27,19 @@ public class MainMenuPanel extends JPanel {
     private static final String PROFESSOR_LINE =
             "I have brought you here to unite in order to save the university.";
 
+    private static final Color GOLD_FALLBACK = new Color(224, 194, 72);
+    private static final int GROUND_Y = 655;
+    private static final int TITLE_BASELINE_Y = 78;
+    private static final int PLAY_X = 520;
+    private static final int PLAY_Y = 116;
+    private static final int PLAY_W = 240;
+    private static final int PLAY_H = 80;
+    private static final int BUBBLE_X = 740;
+    private static final int BUBBLE_Y = 400;
+    private static final int BUBBLE_W = 300;
+
     private final GameWindow game;
+    private final Color titleGold;
     private final JTextField nameField;
     private final JLabel statsLabel;
     private final JButton playButton;
@@ -40,6 +53,7 @@ public class MainMenuPanel extends JPanel {
 
     public MainMenuPanel(GameWindow game) {
         this.game = game;
+        this.titleGold = sampleGateGold();
         setLayout(null);
         setPreferredSize(new java.awt.Dimension(GameWindow.CANVAS_WIDTH, GameWindow.CANVAS_HEIGHT));
 
@@ -63,7 +77,7 @@ public class MainMenuPanel extends JPanel {
         statsLabel.setForeground(new Color(255, 220, 90));
         add(statsLabel);
 
-        playButton = createImageButton("play.png", 240, 80, 520, 596);
+        playButton = createImageButton("play.png", PLAY_W, PLAY_H, PLAY_X, PLAY_Y);
         playButton.addActionListener(e -> game.showCharacterSelect());
         add(playButton);
 
@@ -125,7 +139,7 @@ public class MainMenuPanel extends JPanel {
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             drawBackground(g2);
-            drawTitleBadge(g2);
+            drawTitle(g2);
             drawPlayerCard(g2);
             drawProfessorAndBubble(g2);
             drawHeroes(g2);
@@ -147,16 +161,59 @@ public class MainMenuPanel extends JPanel {
         g2.fillRect(0, 0, GameWindow.CANVAS_WIDTH, GameWindow.CANVAS_HEIGHT);
     }
 
-    private void drawTitleBadge(Graphics2D g2) {
-        g2.setColor(new Color(12, 16, 22, 220));
-        g2.fillRoundRect(525, 20, 230, 72, 20, 20);
-        g2.setStroke(new BasicStroke(3f));
-        g2.setColor(new Color(255, 215, 0));
-        g2.drawRoundRect(525, 20, 230, 72, 20, 20);
-        g2.setFont(new Font("SansSerif", Font.BOLD, 44));
-        g2.setColor(new Color(255, 222, 60));
+    /** Samples the gold lettering region of the university sign in the source image. */
+    private Color sampleGateGold() {
+        BufferedImage background = game.getAssetManager().getImage("bg_university_front.jpg");
+        if (background == null) {
+            return GOLD_FALLBACK;
+        }
+        int x0 = 520;
+        int x1 = Math.min(760, background.getWidth() - 1);
+        int y0 = 280;
+        int y1 = Math.min(380, background.getHeight() - 1);
+        long red = 0;
+        long green = 0;
+        long blue = 0;
+        int count = 0;
+        for (int y = y0; y <= y1; y++) {
+            for (int x = x0; x <= x1; x++) {
+                int rgb = background.getRGB(x, y);
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                if (r >= 210 && g >= 150 && b <= 140 && r - b >= 70 && g - b >= 40) {
+                    red += r;
+                    green += g;
+                    blue += b;
+                    count++;
+                }
+            }
+        }
+        if (count == 0) {
+            return GOLD_FALLBACK;
+        }
+        return new Color((int) (red / count), (int) (green / count), (int) (blue / count));
+    }
+
+    private void drawTitle(Graphics2D g2) {
+        Object previous = g2.getRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING);
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+        Font font = new Font("Monospaced", Font.BOLD, 54);
+        g2.setFont(font);
         FontMetrics fm = g2.getFontMetrics();
-        g2.drawString("OAK", 525 + (230 - fm.stringWidth("OAK")) / 2, 70);
+        int x = GameWindow.CANVAS_WIDTH / 2 - fm.stringWidth("OAK") / 2;
+        int y = TITLE_BASELINE_Y;
+
+        g2.setColor(new Color(18, 14, 8));
+        g2.drawString("OAK", x + 4, y + 4);
+        g2.setColor(new Color(46, 36, 16));
+        g2.drawString("OAK", x + 3, y + 3);
+        g2.setColor(titleGold.darker());
+        g2.drawString("OAK", x + 2, y + 2);
+        g2.setColor(titleGold);
+        g2.drawString("OAK", x, y);
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, previous);
     }
 
     private void drawPlayerCard(Graphics2D g2) {
@@ -170,55 +227,81 @@ public class MainMenuPanel extends JPanel {
     }
 
     private void drawProfessorAndBubble(Graphics2D g2) {
-        BufferedImage professor = game.getAssetManager()
-                .getScaledImageFit("char_professor.png", 240, 270);
-        if (professor != null) {
-            g2.drawImage(professor, 1010, 300, null);
-        } else {
-            g2.setColor(new Color(80, 88, 96));
-            g2.fillRoundRect(1010, 300, 240, 270, 24, 24);
-        }
+        drawGroundedCharacter(g2, "char_professor.png", 1130, 240, 270, 1f);
 
-        int bx = 650;
-        int by = 190;
-        int bw = 320;
-        int bh = 190;
-        g2.setColor(new Color(255, 255, 255, 238));
-        g2.fillRoundRect(bx, by, bw, bh, 22, 22);
-        g2.fillPolygon(new int[] { bx + bw, bx + bw + 26, bx + bw + 4 },
-                new int[] { by + 70, by + 88, by + 108 }, 3);
-        g2.setColor(new Color(180, 150, 60));
-        g2.drawRoundRect(bx, by, bw, bh, 22, 22);
-
-        g2.setFont(new Font("SansSerif", Font.PLAIN, 17));
-        g2.setColor(new Color(38, 42, 48));
+        g2.setFont(new Font("SansSerif", Font.PLAIN, 15));
         FontMetrics fm = g2.getFontMetrics();
-        List<String> lines = wrapText(g2, typedText, bw - 36);
-        int y = by + 36;
+        List<String> lines = wrapText(g2, typedText, BUBBLE_W - 30);
+        int lineHeight = fm.getHeight() + 3;
+        int padding = 13;
+        int bubbleHeight = Math.max(58, padding * 2 + Math.max(1, lines.size()) * lineHeight - 3);
+        int bx = BUBBLE_X;
+        int by = BUBBLE_Y;
+        int pointerY = by + bubbleHeight / 2;
+
+        g2.setColor(new Color(255, 255, 255, 238));
+        g2.fillPolygon(new int[] { bx + BUBBLE_W - 2, bx + BUBBLE_W + 24, bx + BUBBLE_W - 2 },
+                new int[] { pointerY - 18, pointerY, pointerY + 18 }, 3);
+        g2.fillRoundRect(bx, by, BUBBLE_W, bubbleHeight, 18, 18);
+        g2.setColor(new Color(180, 150, 60));
+        g2.drawRoundRect(bx, by, BUBBLE_W, bubbleHeight, 18, 18);
+
+        g2.setColor(new Color(38, 42, 48));
+        int textY = by + padding + fm.getAscent();
         for (String line : lines) {
-            g2.drawString(line, bx + 18, y);
-            y += fm.getHeight() + 4;
+            g2.drawString(line, bx + 15, textY);
+            textY += lineHeight;
         }
     }
 
     private void drawHeroes(Graphics2D g2) {
-        int[] xs = { 110, 330, 550 };
+        int[] centers = { 200, 420, 640 };
         String[] files = { "char_riyad.png", "char_riham.png", "char_meriem.png" };
+        int offset = (int) Math.round((1f - reveal) * 80);
+        float alpha = Math.max(0.05f, reveal);
         for (int i = 0; i < files.length; i++) {
-            int offset = (int) Math.round((1f - reveal) * 90);
-            g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0.05f, reveal)));
-            int x = xs[i] - offset;
-            int y = 320;
-            BufferedImage hero = game.getAssetManager().getScaledImageFit(files[i], 180, 220);
-            if (hero != null) {
-                g2.drawImage(hero, x + (180 - hero.getWidth()) / 2,
-                        y + (220 - hero.getHeight()) / 2, null);
-            } else {
-                g2.setColor(new Color(90, 96, 104));
-                g2.fillRoundRect(x + 40, y + 30, 100, 150, 18, 18);
-            }
-            g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1f));
+            drawGroundedCharacter(g2, files[i], centers[i] - offset, 180, 220, alpha);
         }
+    }
+
+    private void drawGroundedCharacter(Graphics2D g2, String file, int centerX,
+                                       int boxW, int boxH, float alpha) {
+        BufferedImage image = game.getAssetManager().getScaledImageFit(file, boxW, boxH);
+        int width = image == null ? boxW : image.getWidth();
+        drawContactShadow(g2, centerX, width, alpha);
+        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0f, alpha)));
+        if (image != null) {
+            int drawY = GROUND_Y - image.getHeight() + 1 + visibleBottomPadding(image);
+            g2.drawImage(image, centerX - image.getWidth() / 2, drawY, null);
+        } else {
+            int x = centerX - boxW / 2;
+            int y = GROUND_Y - boxH;
+            g2.setColor(new Color(90, 96, 104));
+            g2.fillRoundRect(x + boxW / 4, y + boxH / 5, boxW / 2, boxH / 2, 18, 18);
+            g2.fillRoundRect(x + boxW / 5, y + boxH / 2, boxW * 3 / 5, boxH / 2, 18, 18);
+        }
+        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1f));
+    }
+
+    /** Bottom rows of fully transparent pixels in a scaled sprite (alpha <= 15). */
+    private int visibleBottomPadding(BufferedImage image) {
+        for (int y = image.getHeight() - 1; y >= 0; y--) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if (((image.getRGB(x, y) >>> 24) & 0xFF) > 15) {
+                    return image.getHeight() - 1 - y;
+                }
+            }
+        }
+        return 0;
+    }
+
+    private void drawContactShadow(Graphics2D g2, int centerX, int width, float alpha) {
+        int shadowAlpha = (int) (55 * Math.max(0f, Math.min(1f, alpha)));
+        int w = Math.max(60, width);
+        g2.setColor(new Color(0, 0, 0, shadowAlpha));
+        g2.fillOval(centerX - w / 2, GROUND_Y - 9, w, 16);
+        g2.setColor(new Color(0, 0, 0, Math.max(0, shadowAlpha - 18)));
+        g2.fillOval(centerX - w / 3, GROUND_Y - 6, (w * 2) / 3, 10);
     }
 
     private List<String> wrapText(Graphics2D g2, String text, int maxWidth) {
@@ -241,39 +324,19 @@ public class MainMenuPanel extends JPanel {
     }
 
     private JButton createImageButton(String file, int w, int h, int x, int y) {
-        BufferedImage normal = game.getAssetManager().getScaledImageFit(file, w, h);
-        BufferedImage hover = game.getAssetManager().createTintedImage(
+        ImageIcon normal = null;
+        BufferedImage raw = game.getAssetManager().getScaledImageFit(file, w, h);
+        if (raw != null) {
+            normal = new ImageIcon(raw);
+        }
+        BufferedImage tinted = game.getAssetManager().createTintedImage(
                 file, w, h, new Color(255, 220, 40), 0.55f);
-        JButton button = new JButton();
-        styleStone(button);
-        if (normal != null) {
-            button.setIcon(new ImageIcon(normal));
-        } else {
+        GlowImageButton button = new GlowImageButton(
+                normal, tinted == null ? null : new ImageIcon(tinted));
+        if (normal == null) {
             button.setText("PLAY");
         }
-        final ImageIcon normalIcon = normal == null ? null : new ImageIcon(normal);
-        final ImageIcon hoverIcon = hover == null ? null : new ImageIcon(hover);
         button.setBounds(x, y, w, h);
-        button.setContentAreaFilled(false);
-        button.setFocusPainted(false);
-        button.setOpaque(false);
-        button.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                if (hoverIcon != null) {
-                    button.setIcon(hoverIcon);
-                }
-                button.setBorder(new LineBorder(new Color(255, 220, 40), 3, true));
-            }
-
-            @Override
-            public void mouseExited(MouseEvent e) {
-                if (normalIcon != null) {
-                    button.setIcon(normalIcon);
-                }
-                button.setBorder(BorderFactory.createLineBorder(new Color(200, 205, 210), 2, true));
-            }
-        });
         return button;
     }
 
@@ -314,10 +377,61 @@ public class MainMenuPanel extends JPanel {
         return button;
     }
 
-    private void styleStone(JButton button) {
-        button.setFont(new Font("SansSerif", Font.BOLD, 15));
-        button.setForeground(Color.WHITE);
-        button.setBackground(new Color(96, 102, 110));
-        button.setBorder(BorderFactory.createLineBorder(new Color(200, 205, 210), 2, true));
+    /** Borderless image button with a soft golden hover glow. */
+    private static class GlowImageButton extends JButton {
+
+        private final ImageIcon normalIcon;
+        private final ImageIcon hoverIcon;
+        private boolean hovering;
+
+        GlowImageButton(ImageIcon normalIcon, ImageIcon hoverIcon) {
+            this.normalIcon = normalIcon;
+            this.hoverIcon = hoverIcon;
+            if (normalIcon != null) {
+                setIcon(normalIcon);
+            }
+            setBorderPainted(false);
+            setContentAreaFilled(false);
+            setFocusPainted(false);
+            setOpaque(false);
+            setFocusable(false);
+            setBorder(null);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseEntered(MouseEvent e) {
+                    hovering = true;
+                    if (hoverIcon != null) {
+                        setIcon(hoverIcon);
+                    }
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(MouseEvent e) {
+                    hovering = false;
+                    if (normalIcon != null) {
+                        setIcon(normalIcon);
+                    }
+                    repaint();
+                }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            if (hovering) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                try {
+                    g2.setColor(new Color(255, 215, 70, 30));
+                    g2.fillRoundRect(2, 4, getWidth() - 4, getHeight() - 8, 26, 26);
+                    g2.setColor(new Color(255, 230, 120, 45));
+                    g2.fillRoundRect(7, 9, getWidth() - 14, getHeight() - 18, 20, 20);
+                } finally {
+                    g2.dispose();
+                }
+            }
+            super.paintComponent(g);
+        }
     }
 }

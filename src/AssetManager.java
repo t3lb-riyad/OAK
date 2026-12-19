@@ -12,6 +12,9 @@ import javax.imageio.ImageIO;
 
 /**
  * Loads, caches and derives images from assets/images.
+ * {@code getImage}, {@code getScaledImage}, {@code getScaledImageFit} and
+ * {@code createTintedImage} all memoize their results (including misses), so
+ * repeated calls never re-read or re-scale the same asset.
  * Missing files never propagate an exception: a single short warning is
  * printed to System.err and null is returned.
  */
@@ -57,6 +60,7 @@ public class AssetManager {
 
         BufferedImage source = getImage(filename);
         if (source == null) {
+            derivedCache.put(key, null);
             return null;
         }
 
@@ -85,11 +89,13 @@ public class AssetManager {
 
         BufferedImage source = getImage(filename);
         if (source == null) {
+            derivedCache.put(key, null);
             return null;
         }
         int sourceWidth = source.getWidth();
         int sourceHeight = source.getHeight();
         if (sourceWidth <= 0 || sourceHeight <= 0) {
+            derivedCache.put(key, null);
             return null;
         }
 
@@ -131,6 +137,7 @@ public class AssetManager {
 
         BufferedImage base = getScaledImageFit(filename, maxWidth, maxHeight);
         if (base == null) {
+            derivedCache.put(key, null);
             return null;
         }
         int width = base.getWidth();

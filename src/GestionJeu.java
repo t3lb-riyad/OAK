@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -14,8 +15,14 @@ import java.util.Map;
 
 /**
  * Management system for the "Programme de gestion" requirement.
- * Holds the active player, per-stage best scores and a persistent leaderboard
- * stored in scores.txt (UTF-8, one "name|score|stage|hero" entry per line).
+ * Holds the active player, per-stage best scores and a persistent leaderboard.
+ *
+ * <p>Save format (UTF-8, project root file {@code new File("scores.txt")}):
+ * one entry per line as {@code name|totalScore|unlockedStage|lastHero}.
+ * A corrupted line is skipped, reported on stderr and the original file is
+ * copied to {@code scores.txt.bak} before any later save overwrites it.
+ * The public total is always the sum of {@code bestStageScores.values()};
+ * key 0 is reserved for a total imported from an older scores.txt file.</p>
  */
 public class GestionJeu {
 
@@ -43,7 +50,7 @@ public class GestionJeu {
         }
 
         public void setName(String name) {
-            this.name = name == null || name.trim().isEmpty() ? "Player" : name.trim();
+            this.name = sanitizeName(name);
         }
 
         public int getTotalScore() {
@@ -67,7 +74,7 @@ public class GestionJeu {
         }
 
         public void setLastHero(String lastHero) {
-            this.lastHero = lastHero == null ? "" : lastHero.trim();
+            this.lastHero = sanitizeText(lastHero, "");
         }
 
         @Override
@@ -87,7 +94,6 @@ public class GestionJeu {
 
     private String playerName = "Player";
     private int unlockedStage = 1;
-    private int totalScore = 0;
     private String selectedHeroName = "Riyad";
     private final Map<Integer, Integer> bestStageScores = new HashMap<>();
     private final List<PlayerRecord> leaderboard = new ArrayList<>();
@@ -97,12 +103,13 @@ public class GestionJeu {
         loadRecords();
     }
 
-    /** Reads scores.txt if present; missing or malformed lines are ignored. */
+    /** Reads scores.txt; corrupted lines are reported and the original is backed up. */
     public void loadRecords() {
         leaderboard.clear();
         if (!saveFile.isFile()) {
             return;
         }
+        boolean corrupted = false;
         try (BufferedReader reader = Files.newBufferedReader(saveFile.toPath(), StandardCharsets.UTF_8)) {
             String line;
             boolean firstLine = true;
@@ -119,10 +126,12 @@ public class GestionJeu {
                 }
                 String[] parts = trimmed.split("\\|", -1);
                 if (parts.length < 3) {
+                    corrupted = true;
                     continue;
                 }
-                String name = parts[0].trim();
-                if (name.isEmpty()) {
+                String name = sanitizeName(parts[0]);
+                if ("Player".equals(name) && sanitizeText(parts[0], "").isEmpty()) {
+                    corrupted = true;
                     continue;
                 }
                 int score;
@@ -131,13 +140,37 @@ public class GestionJeu {
                     score = Integer.parseInt(parts[1].trim());
                     stage = Integer.parseInt(parts[2].trim());
                 } catch (NumberFormatException e) {
+                    corrupted = true;
                     continue;
                 }
-                String hero = parts.length >= 4 ? parts[3].trim() : "Riyad";
+                if (score < 0 || stage < 1 || stage > 10) {
+                    corrupted = true;
+                    continue;
+                }
+                String hero = parts.length >= 4 ? sanitizeText(parts[3], "Riyad") : "Riyad";
+                if (hero.isEmpty()) {
+                    hero = "Riyad";
+                }
                 leaderboard.add(new PlayerRecord(name, score, stage, hero));
             }
         } catch (IOException | RuntimeException e) {
+            corrupted = true;
+            System.err.println("GestionJeu: could not read scores.txt (" + e.getMessage() + ").");
             leaderboard.clear();
+        }
+        if (corrupted) {
+            System.err.println("GestionJeu: scores.txt contains corrupted lines; "
+                    + "they were skipped and the original was copied to scores.txt.bak.");
+            backupCorruptedFile();
+        }
+    }
+
+    private void backupCorruptedFile() {
+        try {
+            File backup = new File("scores.txt.bak");
+            Files.copy(saveFile.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException | RuntimeException e) {
+            System.err.println("GestionJeu: could not back up scores.txt (" + e.getMessage() + ").");
         }
     }
 
@@ -149,7 +182,7 @@ public class GestionJeu {
                 mergeRecord(merged, record);
             }
         }
-        mergeRecord(merged, new PlayerRecord(playerName, totalScore, unlockedStage, selectedHeroName));
+        mergeRecord(merged, new PlayerRecord(playerName, getTotalScore(), unlockedStage, selectedHeroName));
 
         leaderboard.clear();
         leaderboard.addAll(merged.values());
@@ -170,18 +203,24 @@ public class GestionJeu {
         }
     }
 
-    /** Credits only the improvement over the previous best, then unlocks ahead. */
+    /** Stores the new stage best; the public total is derived from those bests. */
     public void recordStageClear(int stageNumber, int earnedScore) {
         int stage = Math.max(1, Math.min(10, stageNumber));
         int score = Math.max(0, earnedScore);
 
         int previousBest = bestStageScores.getOrDefault(stage, 0);
         bestStageScores.put(stage, Math.max(previousBest, score));
-        totalScore += Math.max(0, score - previousBest);
 
         if (stage >= unlockedStage) {
             unlockedStage = Math.min(10, stage + 1);
         }
+        saveRecords();
+    }
+
+    /** Cheat clears unlock the next stage but never add score or leaderboard points. */
+    public void recordCheatStageClear(int stageNumber) {
+        int stage = Math.max(1, Math.min(10, stageNumber));
+        unlockedStage = Math.max(unlockedStage, Math.min(10, stage + 1));
         saveRecords();
     }
 
@@ -198,26 +237,21 @@ public class GestionJeu {
 
     /** Selects an existing player, or starts a fresh one named "Player" when empty. */
     public void selectOrCreatePlayer(String name) {
-        String cleaned = name == null ? "" : name.trim();
-        if (cleaned.isEmpty()) {
-            cleaned = "Player";
-        }
-        playerName = cleaned;
+        playerName = sanitizeName(name);
         bestStageScores.clear();
 
         PlayerRecord found = null;
         for (PlayerRecord record : leaderboard) {
-            if (record != null && record.getName().equalsIgnoreCase(cleaned)) {
+            if (record != null && record.getName().equalsIgnoreCase(playerName)) {
                 found = record;
                 break;
             }
         }
         if (found == null) {
-            totalScore = 0;
             unlockedStage = 1;
             return;
         }
-        totalScore = found.getTotalScore();
+        setTotalScore(found.getTotalScore());
         unlockedStage = found.getUnlockedStage();
         if (!found.getLastHero().isEmpty()) {
             selectedHeroName = found.getLastHero();
@@ -229,8 +263,7 @@ public class GestionJeu {
     }
 
     public void setPlayerName(String playerName) {
-        this.playerName = playerName == null || playerName.trim().isEmpty()
-                ? "Player" : playerName.trim();
+        this.playerName = sanitizeName(playerName);
     }
 
     public int getUnlockedStage() {
@@ -241,12 +274,18 @@ public class GestionJeu {
         this.unlockedStage = Math.max(1, Math.min(10, unlockedStage));
     }
 
+    /** Public total is always the sum of the stored per-stage bests. */
     public int getTotalScore() {
-        return totalScore;
+        int sum = 0;
+        for (int score : bestStageScores.values()) {
+            sum += Math.max(0, score);
+        }
+        return sum;
     }
 
+    /** Imports a legacy scores.txt total as stage 0 so the sum contract holds. */
     public void setTotalScore(int totalScore) {
-        this.totalScore = Math.max(0, totalScore);
+        bestStageScores.put(0, Math.max(0, totalScore));
     }
 
     public String getSelectedHeroName() {
@@ -254,8 +293,7 @@ public class GestionJeu {
     }
 
     public void setSelectedHeroName(String selectedHeroName) {
-        this.selectedHeroName = selectedHeroName == null || selectedHeroName.trim().isEmpty()
-                ? "Riyad" : selectedHeroName.trim();
+        this.selectedHeroName = sanitizeText(selectedHeroName, "Riyad");
     }
 
     public Map<Integer, Integer> getBestStageScores() {
@@ -271,7 +309,7 @@ public class GestionJeu {
             if (entry.getKey() == null) {
                 continue;
             }
-            int stage = Math.max(1, Math.min(10, entry.getKey()));
+            int stage = Math.max(0, Math.min(10, entry.getKey()));
             int score = entry.getValue() == null ? 0 : Math.max(0, entry.getValue());
             this.bestStageScores.put(stage, score);
         }
@@ -279,6 +317,22 @@ public class GestionJeu {
 
     public File getSaveFile() {
         return saveFile;
+    }
+
+    private static String sanitizeName(String raw) {
+        return sanitizeText(raw, "Player");
+    }
+
+    private static String sanitizeText(String raw, String fallback) {
+        if (raw == null) {
+            return fallback;
+        }
+        String cleaned = raw.replace("|", "")
+                .replace("\r", "")
+                .replace("\n", "")
+                .trim()
+                .replaceAll("\\s+", " ");
+        return cleaned.isEmpty() ? fallback : cleaned;
     }
 
     private void mergeRecord(Map<String, PlayerRecord> merged, PlayerRecord incoming) {

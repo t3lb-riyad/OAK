@@ -45,18 +45,19 @@ public class BossMonster extends Monstre {
         return 0.35;
     }
 
+    /** Pure formatting: repeated calls never change the boss round or mode. */
     @Override
     public String formatDisplayText(Challenge raw) {
-        String display;
         if (roundCounter % 2 == 0) {
-            currentModeLabel = CLUE_MODE;
-            display = clueHelper.formatDisplayText(raw);
-        } else {
-            currentModeLabel = ANAGRAM_MODE;
-            display = anagramHelper.formatDisplayText(raw);
+            return clueHelper.formatDisplayText(raw);
         }
+        return anagramHelper.formatDisplayText(raw);
+    }
+
+    /** Advances the dual phase exactly once per new battle round. */
+    public void advanceRound() {
         roundCounter++;
-        return display;
+        currentModeLabel = roundCounter % 2 == 0 ? CLUE_MODE : ANAGRAM_MODE;
     }
 
     public String getCurrentModeLabel() {

@@ -19,6 +19,15 @@ import javax.swing.Timer;
 /** Intro cutscene: animated characters and a word-wrapped typewriter dialogue. */
 public class CutscenePanel extends JPanel {
 
+    private static final int GROUND_Y = 670;
+    private static final int DIALOGUE_X = 50;
+    private static final int DIALOGUE_Y = 66;
+    private static final int DIALOGUE_W = 1180;
+    private static final int DIALOGUE_H = 150;
+    private static final int BUTTON_Y = DIALOGUE_Y + DIALOGUE_H - 62;
+    private static final int CONTINUE_X = DIALOGUE_X + DIALOGUE_W - 170;
+    private static final int START_X = CONTINUE_X - 170;
+
     private static final String[][] LINES = {
         { "Professor", "Students, monsters have invaded our university! We must unite to save it." },
         { "Riyad", "Then let's fight through them together. I'll strike first!" },
@@ -28,12 +37,10 @@ public class CutscenePanel extends JPanel {
 
     private final GameWindow game;
     private final Timer typeTimer;
-    private final Timer bobTimer;
     private final JButton startButton;
 
     private int lineIndex = 0;
     private int charIndex = 0;
-    private int bobTick = 0;
     private String typedText = "";
     private boolean lineComplete = false;
 
@@ -42,11 +49,11 @@ public class CutscenePanel extends JPanel {
         setLayout(null);
         setPreferredSize(new java.awt.Dimension(GameWindow.CANVAS_WIDTH, GameWindow.CANVAS_HEIGHT));
 
-        JButton continueButton = createImageButton("continue.png", 150, 50, 1050, 616);
+        JButton continueButton = createImageButton("continue.png", 150, 50, CONTINUE_X, BUTTON_Y);
         continueButton.addActionListener(e -> advanceOrFinish());
         add(continueButton);
 
-        startButton = createImageButton("start.png", 150, 50, 880, 616);
+        startButton = createImageButton("start.png", 150, 50, START_X, BUTTON_Y);
         startButton.addActionListener(e -> game.showMenu());
         startButton.setVisible(false);
         add(startButton);
@@ -56,10 +63,6 @@ public class CutscenePanel extends JPanel {
         add(skipButton);
 
         typeTimer = new Timer(25, e -> advanceTyping());
-        bobTimer = new Timer(40, e -> {
-            bobTick++;
-            repaint();
-        });
     }
 
     public void onShow() {
@@ -70,13 +73,11 @@ public class CutscenePanel extends JPanel {
         lineComplete = false;
         startButton.setVisible(false);
         typeTimer.start();
-        bobTimer.start();
         repaint();
     }
 
     public void stopTimers() {
         typeTimer.stop();
-        bobTimer.stop();
     }
 
     private void advanceTyping() {
@@ -146,36 +147,62 @@ public class CutscenePanel extends JPanel {
     }
 
     private void drawCast(Graphics2D g2) {
-        int bob = (int) Math.round(Math.sin(bobTick * 0.08) * 4);
-        drawHero(g2, "char_riyad.png", 90 + bob, 210, 190, 215, 1);
-        drawHero(g2, "char_riham.png", 300 - bob, 220, 190, 215, 2);
-        drawHero(g2, "char_meriem.png", 510 + bob, 225, 190, 215, 3);
-        drawHero(g2, "char_professor.png", 915, 190 + bob, 230, 250, 0);
+        drawGroundedCharacter(g2, "char_riyad.png", 90, 190, 215, 1);
+        drawGroundedCharacter(g2, "char_riham.png", 300, 190, 215, 2);
+        drawGroundedCharacter(g2, "char_meriem.png", 510, 190, 215, 3);
+        drawGroundedCharacter(g2, "char_professor.png", 915, 230, 250, 0);
     }
 
-    private void drawHero(Graphics2D g2, String file, int x, int y, int w, int h, int speakerIndex) {
-        BufferedImage image = game.getAssetManager().getScaledImageFit(file, w, h);
+    private void drawGroundedCharacter(Graphics2D g2, String file, int boxX, int boxW, int boxH,
+                                       int speakerIndex) {
+        BufferedImage image = game.getAssetManager().getScaledImageFit(file, boxW, boxH);
+        int centerX = boxX + boxW / 2;
+        drawContactShadow(g2, centerX, image == null ? boxW : image.getWidth());
+
         float alpha = speakerIndex == lineIndex ? 1.0f : 0.82f;
         g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
         if (image != null) {
-            g2.drawImage(image, x + (w - image.getWidth()) / 2, y + (h - image.getHeight()) / 2, null);
+            int drawY = GROUND_Y - image.getHeight() + 1 + visibleBottomPadding(image);
+            g2.drawImage(image, centerX - image.getWidth() / 2, drawY, null);
         } else {
-            drawFallbackFigure(g2, x, y, w, h);
+            drawFallbackFigure(g2, centerX, boxW, boxH);
         }
         g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1.0f));
     }
 
-    private void drawFallbackFigure(Graphics2D g2, int x, int y, int w, int h) {
+    /** Rows of fully transparent pixels below the last visible sprite row. */
+    private int visibleBottomPadding(BufferedImage image) {
+        for (int y = image.getHeight() - 1; y >= 0; y--) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int alpha = (image.getRGB(x, y) >>> 24) & 0xFF;
+                if (alpha > 15) {
+                    return image.getHeight() - 1 - y;
+                }
+            }
+        }
+        return 0;
+    }
+
+    private void drawContactShadow(Graphics2D g2, int centerX, int width) {
+        int w = Math.max(60, width);
+        g2.setColor(new Color(0, 0, 0, 45));
+        g2.fillOval(centerX - w / 2, GROUND_Y - 10, w, 18);
+        g2.setColor(new Color(0, 0, 0, 35));
+        g2.fillOval(centerX - w / 3, GROUND_Y - 6, (w * 2) / 3, 12);
+    }
+
+    private void drawFallbackFigure(Graphics2D g2, int centerX, int w, int h) {
+        int y = GROUND_Y - h;
         g2.setColor(new Color(90, 96, 104));
-        g2.fillRoundRect(x + w / 4, y + h / 5, w / 2, h / 2, 24, 24);
-        g2.fillRoundRect(x + w / 5, y + h / 2, w * 3 / 5, h / 2, 24, 24);
+        g2.fillRoundRect(centerX - w / 4, y + h / 5, w / 2, h / 2, 24, 24);
+        g2.fillRoundRect(centerX - w * 3 / 10, y + h / 2, w * 3 / 5, h / 2, 24, 24);
     }
 
     private void drawDialogue(Graphics2D g2) {
-        int x = 40;
-        int y = 470;
-        int w = 1200;
-        int h = 210;
+        int x = DIALOGUE_X;
+        int y = DIALOGUE_Y;
+        int w = DIALOGUE_W;
+        int h = DIALOGUE_H;
         g2.setColor(new Color(12, 16, 22, 225));
         g2.fillRoundRect(x, y, w, h, 22, 22);
         g2.setColor(new Color(255, 215, 0));
@@ -190,7 +217,7 @@ public class CutscenePanel extends JPanel {
         g2.setFont(new Font("SansSerif", Font.PLAIN, 20));
         g2.setColor(Color.WHITE);
         FontMetrics fm = g2.getFontMetrics();
-        List<String> wrapped = wrapText(g2, typedText, w - 60);
+        List<String> wrapped = wrapText(g2, typedText, w - 390);
         int lineY = y + 74;
         for (String line : wrapped) {
             g2.drawString(line, x + 28, lineY);

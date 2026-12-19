@@ -1,9 +1,12 @@
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Font;
 import java.awt.FontMetrics;
+import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
@@ -11,7 +14,9 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.WeakHashMap;
 import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
 import javax.swing.BorderFactory;
@@ -39,8 +44,25 @@ public class BattlePanel extends JPanel {
 
     private static final int CANVAS_WIDTH = 1280;
     private static final int CANVAS_HEIGHT = 720;
-    private static final int HERO_BASE_Y = 560;
-    private static final int MONSTER_BASE_Y = 560;
+    private static final int GROUND_Y = 660;
+    private static final int HERO_CENTER_X = 130;
+    private static final int MONSTER_CENTER_X = 1080;
+    private static final int HUD_HEIGHT = 126;
+    private static final int INPUT_X = 380;
+    private static final int INPUT_Y = 136;
+    private static final int INPUT_W = 520;
+    private static final int INPUT_H = 52;
+    private static final int ALERT_Y = 190;
+    private static final int CHALLENGE_X = 350;
+    private static final int CHALLENGE_Y = 610;
+    private static final int CHALLENGE_MAX_W = 560;
+    private static final int CHALLENGE_MIN_H = 78;
+    private static final int CHALLENGE_MAX_H = 94;
+    private static final int CARD_X = 400;
+    private static final int CARD_Y = 210;
+    private static final int CARD_W = 480;
+    private static final int CARD_H = 300;
+    private static final int POWER_ICON_SIZE = 40;
     private static final int TICK_MS = 30;
 
     private static final Color MATCH_COLOR = new Color(255, 220, 40);
@@ -52,6 +74,7 @@ public class BattlePanel extends JPanel {
     private final GameWindow gameWindow;
     private final Random random = new Random();
     private final Timer tickTimer;
+    private final Map<BufferedImage, Integer> footPaddingCache = new WeakHashMap<>();
 
     private Personnage hero;
     private Monstre monster;
@@ -73,6 +96,7 @@ public class BattlePanel extends JPanel {
     private int requiredWins = 10;
     private int stageScore = 0;
     private boolean scoreSaved = false;
+    private boolean usedCheat = false;
 
     private int remainingMs = 0;
     private int roundMaxMs = 1;
@@ -89,13 +113,13 @@ public class BattlePanel extends JPanel {
     private boolean impactApplied = false;
 
     private Overlay overlay = Overlay.NONE;
-    private final JPanel overlayPanel = new JPanel(null);
+    private final OverlayCard overlayPanel = new OverlayCard();
     private final JLabel overlayTitle = new JLabel("", SwingConstants.CENTER);
     private final JLabel overlaySummary = new JLabel("", SwingConstants.CENTER);
-    private final JButton[] overlayButtons = { new JButton(), new JButton(), new JButton() };
-    private final JButton pauseButton = new JButton();
+    private final JButton[] overlayButtons = new JButton[3];
+    private final StoneButton pauseButton;
     private final JTextPane inputPane = new JTextPane();
-    private final JButton[] powerButtons = new JButton[3];
+    private final PowerButton[] powerButtons = new PowerButton[3];
     private final boolean[] powerUsed = new boolean[3];
     private boolean usedPowerThisRound = false;
     private boolean stylingInProgress = false;
@@ -109,6 +133,7 @@ public class BattlePanel extends JPanel {
         setLayout(null);
         setPreferredSize(new java.awt.Dimension(CANVAS_WIDTH, CANVAS_HEIGHT));
         setBackground(new Color(18, 22, 28));
+        pauseButton = new StoneButton("II");
 
         buildInputPane();
         buildPauseButton();
@@ -143,6 +168,7 @@ public class BattlePanel extends JPanel {
         wins = 0;
         stageScore = 0;
         scoreSaved = false;
+        usedCheat = false;
         requiredWins = hero.getRequiredRounds();
         freezeRemainingMs = 0;
         stageEnded = false;
@@ -152,8 +178,9 @@ public class BattlePanel extends JPanel {
         updatePauseButton();
         for (int i = 0; i < powerUsed.length; i++) {
             powerUsed[i] = false;
-            powerButtons[i].setEnabled(true);
         }
+        usedPowerThisRound = false;
+        updatePowerButtons();
         projectiles.clear();
         heroAttackImage = gameWindow.getAssetManager().getScaledImageFit(hero.getWeaponFile(), 64, 64);
         monsterProjectileImage = gameWindow.getAssetManager().getScaledImageFit("monster_projectile.png", 64, 64);
@@ -179,10 +206,14 @@ public class BattlePanel extends JPanel {
         }
         currentChallenge = challengePool.get(poolIndex++);
         activeAnswer = currentChallenge.getAnswer() == null ? "" : currentChallenge.getAnswer();
+        if (monster instanceof BossMonster) {
+            ((BossMonster) monster).advanceRound();
+        }
         formattedDisplay = monster.formatDisplayText(currentChallenge);
         sabotageTriggered = false;
         maskApplied = false;
         usedPowerThisRound = false;
+        updatePowerButtons();
         submittedCorrect = false;
         maskRemainingMs = monster.getMaskDelayMs();
         freezeRemainingMs = 0;
@@ -201,16 +232,18 @@ public class BattlePanel extends JPanel {
     }
 
     private void buildInputPane() {
-        inputPane.setBounds(290, 620, 620, 60);
-        inputPane.setFont(new Font("Monospaced", Font.BOLD, 26));
+        inputPane.setBounds(INPUT_X, INPUT_Y, INPUT_W, INPUT_H);
+        inputPane.setFont(new Font("Monospaced", Font.BOLD, 22));
         inputPane.setForeground(MATCH_COLOR);
         inputPane.setCaretColor(Color.CYAN);
-        inputPane.setBorder(BorderFactory.createLineBorder(new Color(255, 215, 0), 2, true));
+        inputPane.setMargin(new Insets(8, 14, 8, 14));
+        inputPane.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
         inputPane.setOpaque(true);
         inputPane.setBackground(new Color(10, 14, 20, 225));
         add(inputPane);
 
         StyledDocument document = inputPane.getStyledDocument();
+        centerInputParagraph(document);
         ((AbstractDocument) document).setDocumentFilter(new DocumentFilter() {
             @Override
             public void insertString(FilterBypass fb, int offset, String text, AttributeSet attrs)
@@ -257,69 +290,93 @@ public class BattlePanel extends JPanel {
     }
 
     private void buildPauseButton() {
-        BufferedImage icon = gameWindow.getAssetManager().getScaledImageFit("pause.png", 44, 44);
-        if (icon != null) {
-            pauseButton.setIcon(new ImageIcon(icon));
-        } else {
-            pauseButton.setText("II");
-        }
+        pauseButton.setFont(new Font("SansSerif", Font.BOLD, 16));
         pauseButton.setBounds(1222, 18, 44, 44);
-        pauseButton.setContentAreaFilled(false);
-        pauseButton.setBorderPainted(false);
-        pauseButton.setFocusable(false);
-        pauseButton.setFocusPainted(false);
         pauseButton.addActionListener(e -> togglePause());
         add(pauseButton);
     }
 
     private void buildPowerButtons() {
         String[] files = { "power_time.png", "power_heal.png", "power_freeze.png" };
-        String[] labels = { "TIME +5s", "HEAL +1", "FREEZE 5s" };
-        int[] xs = { 930, 1046, 1162 };
+        String[] labels = { "Time +5s", "Heal +1", "Freeze 5s" };
+        int[] xs = { 30, 120, 210 };
         for (int i = 0; i < 3; i++) {
             final int index = i;
-            BufferedImage icon = gameWindow.getAssetManager().getScaledImageFit(files[i], 44, 44);
-            JButton button = new JButton(labels[i]);
-            button.setFont(new Font("SansSerif", Font.BOLD, 10));
-            button.setForeground(new Color(255, 230, 140));
-            button.setHorizontalTextPosition(SwingConstants.CENTER);
-            button.setVerticalTextPosition(SwingConstants.BOTTOM);
-            if (icon != null) {
-                button.setIcon(new ImageIcon(icon));
-            }
-            button.setFocusable(false);
-            button.setFocusPainted(false);
-            button.setBounds(xs[i], 624, 106, 64);
+            BufferedImage icon = gameWindow.getAssetManager()
+                    .getScaledImageFit(files[i], POWER_ICON_SIZE, POWER_ICON_SIZE);
+            PowerButton button = new PowerButton(labels[i], icon);
+            button.setBounds(xs[i], 72, 90, 52);
             button.addActionListener(e -> usePower(index));
             powerButtons[i] = button;
             add(button);
         }
+        updatePowerButtons();
+    }
+
+    private void updatePowerButtons() {
+        for (int i = 0; i < powerButtons.length; i++) {
+            if (powerButtons[i] != null) {
+                powerButtons[i].setDimmed(powerUsed[i] || usedPowerThisRound);
+            }
+        }
     }
 
     private void buildOverlayPanel() {
-        overlayPanel.setBounds(350, 200, 580, 300);
-        overlayPanel.setOpaque(false);
+        overlayPanel.setBounds(CARD_X, CARD_Y, CARD_W, CARD_H);
         overlayPanel.setVisible(false);
-        overlayTitle.setBounds(20, 20, 540, 56);
-        overlayTitle.setFont(new Font("SansSerif", Font.BOLD, 38));
+        overlayTitle.setBounds(20, 18, CARD_W - 40, 52);
+        overlayTitle.setFont(new Font("SansSerif", Font.BOLD, 32));
         overlayTitle.setForeground(new Color(255, 215, 0));
+        overlayTitle.setOpaque(false);
         overlayPanel.add(overlayTitle);
 
-        overlaySummary.setBounds(40, 86, 500, 108);
+        overlaySummary.setBounds(40, 78, CARD_W - 80, 132);
         overlaySummary.setFont(new Font("SansSerif", Font.PLAIN, 17));
         overlaySummary.setForeground(Color.WHITE);
+        overlaySummary.setOpaque(false);
         overlayPanel.add(overlaySummary);
 
-        int[] xs = { 30, 200, 370 };
         for (int i = 0; i < overlayButtons.length; i++) {
-            JButton button = overlayButtons[i];
-            button.setFont(new Font("SansSerif", Font.BOLD, 15));
-            button.setFocusPainted(false);
-            button.setBounds(xs[i], 220, 180, 48);
+            StoneButton button = new StoneButton();
+            button.setFont(new Font("SansSerif", Font.BOLD, 14));
             button.setVisible(false);
+            overlayButtons[i] = button;
             overlayPanel.add(button);
         }
+        layoutOverlayButtons();
         add(overlayPanel);
+    }
+
+    /** Centers the visible overlay buttons with equal gaps in the card's bottom area. */
+    private void layoutOverlayButtons() {
+        int visible = 0;
+        int totalWidth = 0;
+        for (JButton button : overlayButtons) {
+            if (button != null && button.isVisible()) {
+                visible++;
+                totalWidth += buttonWidth(button);
+            }
+        }
+        if (visible == 0) {
+            return;
+        }
+        int gap = visible > 2 ? 14 : 22;
+        totalWidth += gap * (visible - 1);
+        int x = (CARD_W - totalWidth) / 2;
+        int y = CARD_H - 68;
+        for (JButton button : overlayButtons) {
+            if (button != null && button.isVisible()) {
+                int width = buttonWidth(button);
+                button.setBounds(x, y, width, 46);
+                x += width + gap;
+            }
+        }
+    }
+
+    private int buttonWidth(JButton button) {
+        FontMetrics metrics = button.getFontMetrics(button.getFont());
+        int width = metrics.stringWidth(button.getText()) + 42;
+        return Math.max(130, Math.min(220, width));
     }
 
     private void bindEscape() {
@@ -373,7 +430,7 @@ public class BattlePanel extends JPanel {
         }
         powerUsed[index] = true;
         usedPowerThisRound = true;
-        powerButtons[index].setEnabled(false);
+        updatePowerButtons();
         inputPane.requestFocusInWindow();
         repaint();
     }
@@ -391,6 +448,8 @@ public class BattlePanel extends JPanel {
             recolorInput();
             alertText = "Secret Code Activated!";
             gameWindow.getSoundManager().playSfx("sfx_win.wav");
+            usedCheat = true;
+            stageScore = 0;
             wins = requiredWins;
             roundActive = false;
             animationLocked = true;
@@ -418,7 +477,7 @@ public class BattlePanel extends JPanel {
         phaseElapsed = 0;
         impactApplied = false;
         attackFrame = 0;
-        projectiles.add(new Projectile(true, 290, HERO_BASE_Y - 150, 36));
+        projectiles.add(new Projectile(true, 290, GROUND_Y - 150, 36));
     }
 
     private void onWrongAnswer() {
@@ -441,7 +500,7 @@ public class BattlePanel extends JPanel {
         combatPhase = "MONSTER_ATTACK";
         phaseElapsed = 0;
         impactApplied = false;
-        projectiles.add(new Projectile(false, 920, MONSTER_BASE_Y - 150, -36));
+        projectiles.add(new Projectile(false, MONSTER_CENTER_X - 80, GROUND_Y - 150, -36));
     }
 
     private void beginMonsterDefeat() {
@@ -458,7 +517,8 @@ public class BattlePanel extends JPanel {
         if (freezeRemainingMs > 0) {
             freezeRemainingMs = Math.max(0, freezeRemainingMs - TICK_MS);
         }
-        if (monster.usesMemoryMask() && !maskApplied && maskRemainingMs > 0) {
+        if (monster.usesMemoryMask() && !maskApplied && maskRemainingMs > 0
+                && freezeRemainingMs <= 0) {
             maskRemainingMs -= TICK_MS;
         }
         if (roundActive && !animationLocked && freezeRemainingMs <= 0) {
@@ -486,21 +546,89 @@ public class BattlePanel extends JPanel {
 
     private void applySabotage() {
         String originalAnswer = activeAnswer;
-        String originalDisplay = formattedDisplay;
         String altered = monster.applySabotage(activeAnswer);
         if (altered.equals(originalAnswer)) {
             sabotageTriggered = true;
             return;
         }
+        int changedIndex = firstDifference(originalAnswer, altered);
+        char oldChar = changedIndex >= 0 ? originalAnswer.charAt(changedIndex) : '?';
+        char newChar = changedIndex >= 0 ? altered.charAt(changedIndex) : '?';
+
         activeAnswer = altered;
         currentChallenge.setAnswer(altered);
         currentChallenge.setSabotaged(true);
         sabotageTriggered = true;
-        alertText = "The monster altered an early letter! Fix it with Arrow Keys!";
-        if (currentChallenge.getDisplayText().equalsIgnoreCase(originalDisplay)) {
-            formattedDisplay = maskApplied ? monster.applyMemoryMask(altered) : altered;
-        }
+        alertText = "Sabotage! Letter #" + (changedIndex + 1) + " changed to '" + newChar
+                + "' — fix with Arrow Keys!";
+        formattedDisplay = reflectSabotageInDisplay(formattedDisplay, oldChar, newChar, changedIndex);
         recolorInput();
+    }
+
+    private static int firstDifference(String before, String after) {
+        int limit = Math.min(before.length(), after.length());
+        for (int i = 0; i < limit; i++) {
+            if (before.charAt(i) != after.charAt(i)) {
+                return i;
+            }
+        }
+        return limit < Math.max(before.length(), after.length()) ? limit : -1;
+    }
+
+    /** Mirrors the sabotaged letter into the visible clue/anagram/plain prompt. */
+    private String reflectSabotageInDisplay(String display, char oldChar, char newChar, int answerIndex) {
+        if (display == null || display.isEmpty()) {
+            return display;
+        }
+        if (monster instanceof BossMonster) {
+            BossMonster boss = (BossMonster) monster;
+            if (BossMonster.CLUE_MODE.equals(boss.getCurrentModeLabel())) {
+                int spacedIndex = spacedDisplayIndex(activeAnswer, display, answerIndex);
+                return spacedIndex < 0 ? display : replaceAt(display, spacedIndex, newChar);
+            }
+            for (int i = 0; i < display.length(); i++) {
+                if (Character.toLowerCase(display.charAt(i)) == Character.toLowerCase(oldChar)) {
+                    return replaceAt(display, i, newChar);
+                }
+            }
+            return display;
+        }
+        if (answerIndex >= 0 && answerIndex < display.length()
+                && !(maskApplied && display.charAt(answerIndex) == '*')) {
+            return replaceAt(display, answerIndex, newChar);
+        }
+        return display;
+    }
+
+    /** Maps an answer index to the matching spaced-clue slot (underscores included). */
+    private static int spacedDisplayIndex(String answer, String display, int answerIndex) {
+        int ordinal = 0;
+        for (int i = 0; i < answerIndex && i < answer.length(); i++) {
+            if (!Character.isWhitespace(answer.charAt(i))) {
+                ordinal++;
+            }
+        }
+        int seen = 0;
+        for (int i = 0; i < display.length(); i++) {
+            char ch = display.charAt(i);
+            if (Character.isWhitespace(ch)) {
+                continue;
+            }
+            if (seen == ordinal) {
+                return i;
+            }
+            seen++;
+        }
+        return -1;
+    }
+
+    private static String replaceAt(String text, int index, char replacement) {
+        if (index < 0 || index >= text.length()) {
+            return text;
+        }
+        char[] characters = text.toCharArray();
+        characters[index] = replacement;
+        return new String(characters);
     }
 
     private void applyMemoryMask() {
@@ -601,7 +729,8 @@ public class BattlePanel extends JPanel {
     private boolean projectileArrived(boolean fromHero) {
         for (Projectile projectile : projectiles) {
             if (projectile.fromHero == fromHero) {
-                return fromHero ? projectile.x >= 900 : projectile.x <= 320;
+                return fromHero ? projectile.x >= MONSTER_CENTER_X - 140
+                        : projectile.x <= HERO_CENTER_X + 80;
             }
         }
         return false;
@@ -640,7 +769,11 @@ public class BattlePanel extends JPanel {
         } else {
             if (!scoreSaved) {
                 scoreSaved = true;
-                gameWindow.getGestionJeu().recordStageClear(stageNumber, stageScore);
+                if (usedCheat) {
+                    gameWindow.getGestionJeu().recordCheatStageClear(stageNumber);
+                } else {
+                    gameWindow.getGestionJeu().recordStageClear(stageNumber, stageScore);
+                }
                 gameWindow.getSoundManager().playSfx("sfx_win.wav");
             }
             int unlocked = gameWindow.getGestionJeu().getUnlockedStage();
@@ -666,6 +799,7 @@ public class BattlePanel extends JPanel {
         }
         button.addActionListener(listener);
         button.setVisible(true);
+        layoutOverlayButtons();
     }
 
     private void updatePauseButton() {
@@ -681,12 +815,15 @@ public class BattlePanel extends JPanel {
             try {
                 StyledDocument document = inputPane.getStyledDocument();
                 String typed = inputPane.getText();
+                fitInputFont(typed);
+                centerInputParagraph(document);
                 SimpleAttributeSet match = new SimpleAttributeSet();
                 StyleConstants.setForeground(match, MATCH_COLOR);
                 StyleConstants.setBold(match, true);
                 SimpleAttributeSet miss = new SimpleAttributeSet();
                 StyleConstants.setForeground(miss, MISS_COLOR);
                 StyleConstants.setBold(miss, true);
+                StyleConstants.setUnderline(miss, true);
                 SimpleAttributeSet solved = new SimpleAttributeSet();
                 StyleConstants.setForeground(solved, SOLVED_COLOR);
                 StyleConstants.setBold(solved, true);
@@ -710,6 +847,31 @@ public class BattlePanel extends JPanel {
         });
     }
 
+    private void centerInputParagraph(StyledDocument document) {
+        SimpleAttributeSet centered = new SimpleAttributeSet();
+        StyleConstants.setAlignment(centered, StyleConstants.ALIGN_CENTER);
+        document.setParagraphAttributes(0, document.getLength(), centered, false);
+    }
+
+    /** Keeps even the longest Stage 9 command visible without wrapping. */
+    private void fitInputFont(String typed) {
+        if (typed == null || typed.isEmpty()) {
+            inputPane.setFont(new Font("Monospaced", Font.BOLD, 22));
+            return;
+        }
+        int available = INPUT_W - 36;
+        for (int size = 22; size >= 13; size--) {
+            Font font = new Font("Monospaced", Font.BOLD, size);
+            if (inputPane.getFontMetrics(font).stringWidth(typed) <= available) {
+                if (!font.equals(inputPane.getFont())) {
+                    inputPane.setFont(font);
+                }
+                return;
+            }
+        }
+        inputPane.setFont(new Font("Monospaced", Font.BOLD, 13));
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -720,6 +882,7 @@ public class BattlePanel extends JPanel {
             drawFighters(g2);
             drawProjectiles(g2);
             drawHud(g2);
+            drawAlert(g2);
             drawChallenge(g2);
             if (overlay != Overlay.NONE) {
                 g2.setColor(new Color(0, 0, 0, 165));
@@ -739,12 +902,8 @@ public class BattlePanel extends JPanel {
             g2.setColor(new Color(30, 38, 48));
             g2.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
         }
-        g2.setColor(new Color(0, 0, 0, 55));
+        g2.setColor(new Color(0, 0, 0, 45));
         g2.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-        g2.setColor(new Color(90, 80, 60, 180));
-        g2.fillRect(0, HERO_BASE_Y, CANVAS_WIDTH, 6);
-        g2.setColor(new Color(60, 52, 42, 180));
-        g2.fillRect(0, HERO_BASE_Y + 6, CANVAS_WIDTH, CANVAS_HEIGHT - HERO_BASE_Y - 6);
     }
 
     private void drawFighters(Graphics2D g2) {
@@ -755,12 +914,13 @@ public class BattlePanel extends JPanel {
         String heroFile = hero.getFrameFilename(idleFrame, attackFrame);
         BufferedImage heroImage = gameWindow.getAssetManager()
                 .getScaledImageFit(heroFile, 260, 280);
-        int shake = heroState == EtatPersonnage.HURT
+        int heroShake = heroState == EtatPersonnage.HURT
                 ? (int) (Math.sin(phaseElapsed * 0.15) * 8) : 0;
         float heroAlpha = heroState == EtatPersonnage.DEFEAT ? 0.9f : 1f;
-        drawAnchored(g2, heroImage, 130 + shake, HERO_BASE_Y, heroAlpha, 0);
+        float heroShadow = heroState == EtatPersonnage.DEFEAT ? 0.5f : 1f;
+        drawGroundedFighter(g2, heroImage, HERO_CENTER_X + heroShake, heroAlpha, heroShadow, 1f);
         if (heroImage == null) {
-            drawFallbackFighter(g2, 180 + shake, HERO_BASE_Y, new Color(120, 190, 240));
+            drawFallbackFighter(g2, HERO_CENTER_X + heroShake, new Color(120, 190, 240));
         }
 
         String monsterState = "MONSTER_HURT".equals(combatPhase) ? "HURT"
@@ -768,42 +928,84 @@ public class BattlePanel extends JPanel {
         BufferedImage monsterImage = gameWindow.getAssetManager()
                 .getScaledImageFit(monster.getImageFile(),
                         monster.getDisplayWidth(), monster.getDisplayHeight());
-        float monsterFloat = "IDLE".equals(monsterState)
-                ? (float) (Math.sin(System.currentTimeMillis() / 420.0) * 6) : 0f;
         int monsterShake = "MONSTER_HURT".equals(combatPhase)
                 ? (int) (Math.sin(phaseElapsed * 0.15) * 8) : 0;
-        int sink = "MONSTER_DEFEAT".equals(combatPhase)
-                ? Math.min(90, phaseElapsed / 8) : 0;
-        float monsterAlpha = "MONSTER_DEFEAT".equals(combatPhase)
-                ? Math.max(0f, 1f - phaseElapsed / 700f) : 1f;
-        drawAnchored(g2, monsterImage, 920 + monsterShake, MONSTER_BASE_Y + sink + (int) monsterFloat,
-                monsterAlpha, 0);
+        float monsterAlpha = 1f;
+        float monsterShadow = 1f;
+        float shadowScale = 1f;
+        if ("MONSTER_DEFEAT".equals(combatPhase)) {
+            float progress = Math.min(1f, phaseElapsed / 700f);
+            monsterAlpha = Math.max(0f, 1f - progress);
+            monsterShadow = monsterAlpha;
+            shadowScale = Math.max(0.35f, 1f - progress * 0.5f);
+        }
+        drawGroundedFighter(g2, monsterImage, MONSTER_CENTER_X + monsterShake,
+                monsterAlpha, monsterShadow, shadowScale);
         if (monsterImage == null) {
-            drawFallbackFighter(g2, 930, MONSTER_BASE_Y + sink, new Color(220, 110, 100));
+            drawFallbackFighter(g2, MONSTER_CENTER_X + monsterShake, new Color(220, 110, 100));
         }
         if ("MONSTER_HURT".equals(combatPhase)) {
             g2.setColor(new Color(255, 40, 40, 70));
-            g2.fillOval(900, MONSTER_BASE_Y - monster.getDisplayHeight(), 280,
-                    monster.getDisplayHeight());
+            g2.fillOval(MONSTER_CENTER_X - 130, GROUND_Y - monster.getDisplayHeight(),
+                    260, monster.getDisplayHeight());
         }
     }
 
-    private void drawAnchored(Graphics2D g2, BufferedImage image, int centerX, int baseY,
-                              float alpha, int rotation) {
+    private void drawGroundedFighter(Graphics2D g2, BufferedImage image, int centerX,
+                                     float alpha, float shadowAlpha, float shadowScale) {
         if (image == null) {
             return;
         }
+        drawContactShadow(g2, centerX, image.getWidth(), shadowAlpha, shadowScale);
+        int drawY = GROUND_Y - image.getHeight() + 1 + visibleBottomPadding(image);
         g2.setComposite(java.awt.AlphaComposite.getInstance(
                 java.awt.AlphaComposite.SRC_OVER, Math.max(0f, Math.min(1f, alpha))));
-        g2.drawImage(image, centerX - image.getWidth() / 2, baseY - image.getHeight(), null);
+        g2.drawImage(image, centerX - image.getWidth() / 2, drawY, null);
         g2.setComposite(java.awt.AlphaComposite.getInstance(
                 java.awt.AlphaComposite.SRC_OVER, 1f));
     }
 
-    private void drawFallbackFighter(Graphics2D g2, int x, int baseY, Color color) {
+    private void drawFallbackFighter(Graphics2D g2, int centerX, Color color) {
         g2.setColor(color);
-        g2.fillRoundRect(x - 45, baseY - 170, 90, 100, 20, 20);
-        g2.fillRoundRect(x - 55, baseY - 80, 110, 80, 20, 20);
+        g2.fillRoundRect(centerX - 45, GROUND_Y - 170, 90, 100, 20, 20);
+        g2.fillRoundRect(centerX - 55, GROUND_Y - 80, 110, 80, 20, 20);
+    }
+
+    /** Cached count of fully transparent rows below a sprite's visible feet. */
+    private int visibleBottomPadding(BufferedImage image) {
+        Integer cached = footPaddingCache.get(image);
+        if (cached != null) {
+            return cached;
+        }
+        int padding = 0;
+        for (int y = image.getHeight() - 1; y >= 0; y--) {
+            boolean visible = false;
+            for (int x = 0; x < image.getWidth(); x++) {
+                if (((image.getRGB(x, y) >>> 24) & 0xFF) > 15) {
+                    visible = true;
+                    break;
+                }
+            }
+            if (visible) {
+                break;
+            }
+            padding++;
+        }
+        footPaddingCache.put(image, padding);
+        return padding;
+    }
+
+    private void drawContactShadow(Graphics2D g2, int centerX, int imageWidth,
+                                   float shadowAlpha, float scale) {
+        int alpha = (int) (60 * Math.max(0f, Math.min(1f, shadowAlpha)));
+        if (alpha <= 0) {
+            return;
+        }
+        int w = Math.max(50, (int) (imageWidth * Math.max(0.2f, scale)));
+        g2.setColor(new Color(0, 0, 0, alpha));
+        g2.fillOval(centerX - w / 2, GROUND_Y - 9, w, 16);
+        g2.setColor(new Color(0, 0, 0, Math.max(0, alpha - 20)));
+        g2.fillOval(centerX - w / 3, GROUND_Y - 6, (w * 2) / 3, 10);
     }
 
     private void drawProjectiles(Graphics2D g2) {
@@ -827,10 +1029,10 @@ public class BattlePanel extends JPanel {
     }
 
     private void drawHud(Graphics2D g2) {
-        g2.setColor(new Color(8, 12, 18, 225));
-        g2.fillRect(0, 0, CANVAS_WIDTH, 116);
+        g2.setColor(new Color(8, 12, 18, 232));
+        g2.fillRect(0, 0, CANVAS_WIDTH, HUD_HEIGHT);
         g2.setColor(new Color(255, 215, 0, 160));
-        g2.fillRect(0, 114, CANVAS_WIDTH, 2);
+        g2.fillRect(0, HUD_HEIGHT - 2, CANVAS_WIDTH, 2);
 
         g2.setFont(new Font("SansSerif", Font.BOLD, 17));
         g2.setColor(Color.WHITE);
@@ -868,13 +1070,19 @@ public class BattlePanel extends JPanel {
         g2.setFont(new Font("SansSerif", Font.BOLD, 15));
         g2.setColor(Color.WHITE);
         g2.drawString(monster.getName(), rightX, 32);
-        int monsterRatio = requiredWins == 0 ? 100 : (int) (100.0 * wins / requiredWins);
+        double remainingRatio = Math.max(0.0, (double) (requiredWins - wins) / requiredWins);
+        int hpPercent = (int) Math.round(remainingRatio * 100.0);
         g2.setColor(new Color(40, 46, 54));
         g2.fillRoundRect(rightX, 44, 250, 20, 6, 6);
-        g2.setColor(new Color(220, 80, 80));
-        g2.fillRoundRect(rightX, 44, (int) Math.round(250 * (1.0 - monsterRatio / 100.0)), 20, 6, 6);
+        int fillWidth = (int) Math.round(250 * Math.min(1.0, remainingRatio));
+        if (fillWidth > 0) {
+            g2.setPaint(new GradientPaint(rightX, 44, new Color(255, 130, 50),
+                    rightX + 250, 64, new Color(190, 35, 50)));
+            g2.fillRoundRect(rightX, 44, fillWidth, 20, 6, 6);
+            g2.setPaint(null);
+        }
         g2.setColor(Color.WHITE);
-        g2.drawString(monsterRatio + "% HP", rightX + 90, 59);
+        g2.drawString(hpPercent + "% HP", rightX + 90, 59);
     }
 
     private void drawCentered(Graphics2D g2, String text, int centerX, int y) {
@@ -901,38 +1109,58 @@ public class BattlePanel extends JPanel {
     }
 
     private void drawChallenge(Graphics2D g2) {
-        int x = 190;
-        int y = 128;
-        int w = 900;
-        int h = 118;
-        g2.setColor(new Color(10, 14, 20, 225));
-        g2.fillRoundRect(x, y, w, h, 18, 18);
-        g2.setColor(new Color(255, 215, 0, 200));
-        g2.setStroke(new BasicStroke(2f));
-        g2.drawRoundRect(x, y, w, h, 18, 18);
-
         String text = formattedDisplay == null ? "" : formattedDisplay;
-        int fontSize = 26;
+        int fontSize = 22;
         List<String> lines;
+        FontMetrics fm;
+        int lineHeight;
+        int contentHeight;
         while (true) {
             g2.setFont(new Font("SansSerif", Font.BOLD, fontSize));
-            lines = wrap(g2, text, w - 50);
-            if (lines.size() <= 3 || fontSize <= 13) {
+            fm = g2.getFontMetrics();
+            lines = wrap(g2, text, CHALLENGE_MAX_W - 48);
+            lineHeight = fm.getHeight() + 2;
+            contentHeight = lines.size() * lineHeight - 2;
+            if ((lines.size() <= 3 && contentHeight <= CHALLENGE_MAX_H - 24)
+                    || fontSize <= 14) {
                 break;
             }
             fontSize--;
         }
-        FontMetrics fm = g2.getFontMetrics();
-        g2.setColor(Color.WHITE);
-        int lineY = y + 32;
-        for (String line : lines) {
-            g2.drawString(line, x + 25, lineY);
-            lineY += fm.getHeight() + 3;
-        }
 
-        g2.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        g2.setColor(new Color(255, 180, 120));
-        g2.drawString(alertText, x + 25, y + h - 10);
+        int h = Math.max(CHALLENGE_MIN_H,
+                Math.min(CHALLENGE_MAX_H, contentHeight + 24));
+        int y = CHALLENGE_Y + (CHALLENGE_MAX_H - h) / 2;
+        g2.setColor(new Color(10, 14, 20, 230));
+        g2.fillRoundRect(CHALLENGE_X, y, CHALLENGE_MAX_W, h, 18, 18);
+        g2.setColor(new Color(255, 215, 0, 200));
+        g2.setStroke(new BasicStroke(2f));
+        g2.drawRoundRect(CHALLENGE_X, y, CHALLENGE_MAX_W, h, 18, 18);
+
+        g2.setColor(Color.WHITE);
+        int baseline = y + (h - contentHeight) / 2 + fm.getAscent();
+        for (String line : lines) {
+            g2.drawString(line,
+                    CHALLENGE_X + (CHALLENGE_MAX_W - fm.stringWidth(line)) / 2, baseline);
+            baseline += lineHeight;
+        }
+    }
+
+    private void drawAlert(Graphics2D g2) {
+        if (alertText == null || alertText.isEmpty()) {
+            return;
+        }
+        int y = ALERT_Y;
+        g2.setColor(new Color(10, 14, 20, 205));
+        g2.fillRoundRect(INPUT_X, y, INPUT_W, 22, 8, 8);
+        g2.setFont(new Font("SansSerif", Font.BOLD, 13));
+        FontMetrics fm = g2.getFontMetrics();
+        String text = alertText;
+        while (fm.stringWidth(text) > INPUT_W - 20 && text.length() > 4) {
+            text = text.substring(0, text.length() - 2);
+        }
+        g2.setColor(new Color(255, 205, 110));
+        g2.drawString(text, INPUT_X + (INPUT_W - fm.stringWidth(text)) / 2, y + 16);
     }
 
     private List<String> wrap(Graphics2D g2, String text, int maxWidth) {
@@ -952,6 +1180,197 @@ public class BattlePanel extends JPanel {
             lines.add(current.toString());
         }
         return lines;
+    }
+
+    /** Silver/stone beveled button used on every overlay and for Pause. */
+    private static class StoneButton extends JButton {
+
+        private boolean hovering;
+        private boolean pressed;
+
+        StoneButton() {
+            this("");
+        }
+
+        StoneButton(String text) {
+            super(text);
+            setForeground(new Color(40, 44, 48));
+            setBorderPainted(false);
+            setContentAreaFilled(false);
+            setFocusPainted(false);
+            setOpaque(false);
+            setFocusable(false);
+            setBorder(null);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseEntered(java.awt.event.MouseEvent e) {
+                    hovering = true;
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(java.awt.event.MouseEvent e) {
+                    hovering = false;
+                    pressed = false;
+                    repaint();
+                }
+
+                @Override
+                public void mousePressed(java.awt.event.MouseEvent e) {
+                    pressed = true;
+                    repaint();
+                }
+
+                @Override
+                public void mouseReleased(java.awt.event.MouseEvent e) {
+                    pressed = false;
+                    repaint();
+                }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                int y = pressed ? 1 : 0;
+                if (hovering && isEnabled()) {
+                    g2.setColor(new Color(255, 210, 70, 70));
+                    g2.fillRoundRect(-2, -2 + y, getWidth() + 4, getHeight() + 4, 14, 14);
+                }
+                g2.setColor(new Color(46, 51, 56));
+                g2.fillRoundRect(0, y, getWidth(), getHeight() - 1, 10, 10);
+                g2.setColor(new Color(188, 194, 200));
+                g2.fillRoundRect(2, y + 2, getWidth() - 4, getHeight() - 5, 8, 8);
+
+                boolean warm = hovering && isEnabled();
+                Color top = warm ? new Color(255, 238, 178) : new Color(230, 235, 240);
+                Color bottom = warm ? new Color(226, 184, 92) : new Color(160, 168, 176);
+                g2.setPaint(new GradientPaint(0, y + 2, top, 0, getHeight(), bottom));
+                g2.fillRoundRect(5, y + 5, getWidth() - 10, getHeight() - 11, 6, 6);
+                g2.setPaint(null);
+
+                g2.setColor(new Color(230, 235, 240));
+                g2.drawLine(6, y + 6, getWidth() - 7, y + 6);
+                g2.drawLine(6, y + 6, 6, getHeight() - 8);
+                g2.setColor(new Color(109, 116, 122));
+                g2.drawLine(6, getHeight() - 8, getWidth() - 7, getHeight() - 8);
+                g2.drawLine(getWidth() - 7, y + 6, getWidth() - 7, getHeight() - 8);
+            } finally {
+                g2.dispose();
+            }
+            if (pressed) {
+                g.translate(0, 1);
+            }
+            super.paintComponent(g);
+            if (pressed) {
+                g.translate(0, -1);
+            }
+        }
+    }
+
+    /** Borderless power icon above a centered, shadowed label. */
+    private static class PowerButton extends JButton {
+
+        private final String label;
+        private final ImageIcon icon;
+        private boolean dimmed;
+        private boolean hovering;
+
+        PowerButton(String label, BufferedImage image) {
+            super();
+            this.label = label;
+            this.icon = image == null ? null : new ImageIcon(image);
+            setFont(new Font("SansSerif", Font.BOLD, 11));
+            setBorderPainted(false);
+            setContentAreaFilled(false);
+            setFocusPainted(false);
+            setOpaque(false);
+            setFocusable(false);
+            setBorder(null);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseEntered(java.awt.event.MouseEvent e) {
+                    hovering = true;
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(java.awt.event.MouseEvent e) {
+                    hovering = false;
+                    repaint();
+                }
+            });
+        }
+
+        void setDimmed(boolean dimmed) {
+            this.dimmed = dimmed;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                if (hovering && !dimmed) {
+                    g2.setColor(new Color(255, 220, 70, 55));
+                    g2.fillRoundRect(1, 1, getWidth() - 2, 44, 12, 12);
+                }
+                g2.setComposite(java.awt.AlphaComposite.getInstance(
+                        java.awt.AlphaComposite.SRC_OVER, dimmed ? 0.4f : 1f));
+                if (icon != null) {
+                    icon.paintIcon(this, g2, (getWidth() - icon.getIconWidth()) / 2, 2);
+                }
+                FontMetrics fm = g2.getFontMetrics(getFont());
+                int textWidth = fm.stringWidth(label);
+                int x = (getWidth() - textWidth) / 2;
+                int baseline = 40 + fm.getAscent();
+                g2.setColor(new Color(0, 0, 0, 170));
+                g2.drawString(label, x + 1, baseline + 1);
+                g2.setColor(Color.WHITE);
+                g2.drawString(label, x, baseline);
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    /** Earthy brown card framed by a crisp silver bevel. */
+    private static class OverlayCard extends JPanel {
+
+        OverlayCard() {
+            setLayout(null);
+            setOpaque(false);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setColor(new Color(0, 0, 0, 80));
+                g2.fillRoundRect(4, 6, getWidth() - 8, getHeight() - 8, 12, 12);
+                g2.setColor(new Color(46, 51, 56));
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
+                g2.setColor(new Color(188, 194, 200));
+                g2.fillRoundRect(2, 2, getWidth() - 4, getHeight() - 4, 10, 10);
+                g2.setColor(new Color(230, 235, 240));
+                g2.drawLine(6, 4, getWidth() - 7, 4);
+                g2.drawLine(4, 6, 4, getHeight() - 7);
+                g2.setColor(new Color(109, 116, 122));
+                g2.drawLine(6, getHeight() - 5, getWidth() - 7, getHeight() - 5);
+                g2.drawLine(getWidth() - 5, 6, getWidth() - 5, getHeight() - 7);
+                g2.setPaint(new GradientPaint(0, 7, new Color(90, 61, 43),
+                        0, getHeight() - 7, new Color(67, 44, 30)));
+                g2.fillRoundRect(7, 7, getWidth() - 14, getHeight() - 14, 8, 8);
+                g2.setPaint(null);
+                g2.setColor(new Color(255, 255, 255, 16));
+                g2.fillRoundRect(8, 8, getWidth() - 16, 18, 8, 8);
+            } finally {
+                g2.dispose();
+            }
+        }
     }
 
     private static class Projectile {
