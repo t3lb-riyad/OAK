@@ -38,9 +38,15 @@ import javax.swing.text.DocumentFilter;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
+import java.awt.KeyboardFocusManager;
+import java.awt.KeyEventDispatcher;
+import java.awt.Window;
+import java.awt.Dialog;
+import java.awt.event.HierarchyEvent;
+import java.awt.event.HierarchyListener;
 
 /** Real-time typing combat for stages 1-10. */
-public class BattlePanel extends JPanel {
+public class BattlePanel extends ScaledGamePanel {
 
     private static final int CANVAS_WIDTH = 1280;
     private static final int CANVAS_HEIGHT = 720;
@@ -117,23 +123,29 @@ public class BattlePanel extends JPanel {
     private final JLabel overlayTitle = new JLabel("", SwingConstants.CENTER);
     private final JLabel overlaySummary = new JLabel("", SwingConstants.CENTER);
     private final JButton[] overlayButtons = new JButton[3];
-    private final StoneButton pauseButton;
+    private final JButton pauseButton;
     private final JTextPane inputPane = new JTextPane();
     private final PowerButton[] powerButtons = new PowerButton[3];
     private final boolean[] powerUsed = new boolean[3];
     private boolean usedPowerThisRound = false;
     private boolean stylingInProgress = false;
     private String alertText = "";
+    private int displayedHpSegments = -1;
+    private long hpAnimStartNanos = 0L;
+    private boolean hpAnimHeal = false;
 
     private BufferedImage heroAttackImage;
     private BufferedImage monsterProjectileImage;
 
+    private final KeyEventDispatcher typingDispatcher;
+    private final HierarchyListener focusOnShowListener;
+    private boolean dispatcherInstalled = false;
+
     public BattlePanel(GameWindow gameWindow) {
+        super(gameWindow);
         this.gameWindow = gameWindow;
-        setLayout(null);
-        setPreferredSize(new java.awt.Dimension(CANVAS_WIDTH, CANVAS_HEIGHT));
-        setBackground(new Color(18, 22, 28));
-        pauseButton = new StoneButton("II");
+        setOpaque(false);
+        pauseButton = createPauseButton();
 
         buildInputPane();
         buildPauseButton();
@@ -142,6 +154,16 @@ public class BattlePanel extends JPanel {
 
         tickTimer = new Timer(TICK_MS, e -> onTick());
         bindEscape();
+
+        typingDispatcher = this::dispatchTypingKey;
+        focusOnShowListener = e -> {
+            if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+                requestTypingFocus();
+            }
+        };
+        addHierarchyListener(focusOnShowListener);
+        inputPane.addHierarchyListener(focusOnShowListener);
+        onScaleChanged();
     }
 
     public void startStage(int stageNumber) {
@@ -154,6 +176,9 @@ public class BattlePanel extends JPanel {
 
         hero = gameWindow.getSelectedHero() == null ? new Riyad() : gameWindow.getSelectedHero();
         hero.resetForStage();
+        displayedHpSegments = -1;
+        hpAnimStartNanos = 0L;
+        hpAnimHeal = false;
         monster = MonsterFactory.createMonster(stageNumber);
         if (monster instanceof BossMonster) {
             ((BossMonster) monster).resetBoss();
@@ -189,11 +214,13 @@ public class BattlePanel extends JPanel {
         phaseElapsed = 0;
         startNextRound();
         tickTimer.start();
-        requestFocusInWindow();
+        installTypingDispatcher();
+        requestTypingFocus();
     }
 
     public void stopTimers() {
         tickTimer.stop();
+        uninstallTypingDispatcher();
     }
 
     private void startNextRound() {
@@ -227,17 +254,13 @@ public class BattlePanel extends JPanel {
         alertText = "";
         inputPane.setText("");
         recolorInput();
-        inputPane.requestFocusInWindow();
+        requestTypingFocus();
         repaint();
     }
 
     private void buildInputPane() {
-        inputPane.setBounds(INPUT_X, INPUT_Y, INPUT_W, INPUT_H);
-        inputPane.setFont(new Font("Monospaced", Font.BOLD, 22));
         inputPane.setForeground(MATCH_COLOR);
         inputPane.setCaretColor(Color.CYAN);
-        inputPane.setMargin(new Insets(8, 14, 8, 14));
-        inputPane.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
         inputPane.setOpaque(true);
         inputPane.setBackground(new Color(10, 14, 20, 225));
         add(inputPane);
@@ -290,27 +313,97 @@ public class BattlePanel extends JPanel {
     }
 
     private void buildPauseButton() {
-        pauseButton.setFont(new Font("SansSerif", Font.BOLD, 16));
-        pauseButton.setBounds(1222, 18, 44, 44);
+        setScaledBounds(pauseButton, 1222, 18, 44, 44);
         pauseButton.addActionListener(e -> togglePause());
         add(pauseButton);
     }
 
+    private JButton createPauseButton() {
+        final boolean[] hover = { false };
+        JButton button = new JButton() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                try {
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    int w = getWidth();
+                    int h = getHeight();
+                    if (hover[0]) {
+                        g2.setColor(new Color(255, 255, 255, 45));
+                        g2.fillRoundRect(2, 2, w - 4, h - 4, 10, 10);
+                        g2.setColor(new Color(255, 220, 120, 160));
+                        g2.setStroke(new BasicStroke(1.5f));
+                        g2.drawRoundRect(2, 2, w - 4, h - 4, 10, 10);
+                    }
+                    BufferedImage icon = gameWindow.getAssetManager().getScaledImageFit("pause.png", 32, 32);
+                    if (icon != null) {
+                        int ix = (w - icon.getWidth()) / 2;
+                        int iy = (h - icon.getHeight()) / 2;
+                        g2.drawImage(icon, ix, iy, null);
+                    } else {
+                        g2.setColor(new Color(245, 245, 245));
+                        int barW = 5;
+                        int barH = 18;
+                        int gap = 5;
+                        int x0 = (w - (barW * 2 + gap)) / 2;
+                        int y0 = (h - barH) / 2;
+                        g2.fillRoundRect(x0, y0, barW, barH, 2, 2);
+                        g2.fillRoundRect(x0 + barW + gap, y0, barW, barH, 2, 2);
+                    }
+                } finally {
+                    g2.dispose();
+                }
+            }
+        };
+        button.setOpaque(false);
+        button.setContentAreaFilled(false);
+        button.setBorderPainted(false);
+        button.setFocusPainted(false);
+        button.setFocusable(false);
+        button.setBorder(BorderFactory.createEmptyBorder());
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setToolTipText("Pause (Esc)");
+        button.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseEntered(java.awt.event.MouseEvent e) {
+                hover[0] = true;
+                button.repaint();
+            }
+
+            @Override
+            public void mouseExited(java.awt.event.MouseEvent e) {
+                hover[0] = false;
+                button.repaint();
+            }
+        });
+        return button;
+    }
+
     private void buildPowerButtons() {
-        String[] files = { "power_time.png", "power_heal.png", "power_freeze.png" };
         String[] labels = { "Time +5s", "Heal +1", "Freeze 5s" };
         int[] xs = { 30, 120, 210 };
         for (int i = 0; i < 3; i++) {
             final int index = i;
-            BufferedImage icon = gameWindow.getAssetManager()
-                    .getScaledImageFit(files[i], POWER_ICON_SIZE, POWER_ICON_SIZE);
-            PowerButton button = new PowerButton(labels[i], icon);
-            button.setBounds(xs[i], 72, 90, 52);
+            PowerButton button = new PowerButton(labels[i], null);
+            setScaledBounds(button, xs[i], 72, 90, 52);
             button.addActionListener(e -> usePower(index));
             powerButtons[i] = button;
             add(button);
         }
+        refreshPowerIcons();
         updatePowerButtons();
+    }
+
+    private void refreshPowerIcons() {
+        String[] files = { "power_time.png", "power_heal.png", "power_freeze.png" };
+        int iconSize = Math.max(16, sx(POWER_ICON_SIZE));
+        for (int i = 0; i < powerButtons.length; i++) {
+            if (powerButtons[i] != null) {
+                BufferedImage icon = gameWindow.getAssetManager().getScaledImageFit(files[i], iconSize, iconSize);
+                powerButtons[i].setIconImage(icon);
+            }
+        }
     }
 
     private void updatePowerButtons() {
@@ -322,23 +415,23 @@ public class BattlePanel extends JPanel {
     }
 
     private void buildOverlayPanel() {
-        overlayPanel.setBounds(CARD_X, CARD_Y, CARD_W, CARD_H);
+        setScaledBounds(overlayPanel, CARD_X, CARD_Y, CARD_W, CARD_H);
         overlayPanel.setVisible(false);
-        overlayTitle.setBounds(20, 18, CARD_W - 40, 52);
-        overlayTitle.setFont(new Font("SansSerif", Font.BOLD, 32));
+        overlayTitle.setBounds(sx(20), sx(18), sx(CARD_W - 40), sx(52));
+        overlayTitle.setFont(scaledFont("SansSerif", Font.BOLD, 32));
         overlayTitle.setForeground(new Color(255, 215, 0));
         overlayTitle.setOpaque(false);
         overlayPanel.add(overlayTitle);
 
-        overlaySummary.setBounds(40, 78, CARD_W - 80, 132);
-        overlaySummary.setFont(new Font("SansSerif", Font.PLAIN, 17));
+        overlaySummary.setBounds(sx(40), sx(78), sx(CARD_W - 80), sx(132));
+        overlaySummary.setFont(scaledFont("SansSerif", Font.PLAIN, 17));
         overlaySummary.setForeground(Color.WHITE);
         overlaySummary.setOpaque(false);
         overlayPanel.add(overlaySummary);
 
         for (int i = 0; i < overlayButtons.length; i++) {
             StoneButton button = new StoneButton();
-            button.setFont(new Font("SansSerif", Font.BOLD, 14));
+            button.setFont(scaledFont("SansSerif", Font.BOLD, 14));
             button.setVisible(false);
             overlayButtons[i] = button;
             overlayPanel.add(button);
@@ -360,14 +453,14 @@ public class BattlePanel extends JPanel {
         if (visible == 0) {
             return;
         }
-        int gap = visible > 2 ? 14 : 22;
+        int gap = sx(visible > 2 ? 14 : 22);
         totalWidth += gap * (visible - 1);
-        int x = (CARD_W - totalWidth) / 2;
-        int y = CARD_H - 68;
+        int x = (sx(CARD_W) - totalWidth) / 2;
+        int y = sx(CARD_H - 68);
         for (JButton button : overlayButtons) {
             if (button != null && button.isVisible()) {
                 int width = buttonWidth(button);
-                button.setBounds(x, y, width, 46);
+                button.setBounds(x, y, width, sx(46));
                 x += width + gap;
             }
         }
@@ -375,8 +468,138 @@ public class BattlePanel extends JPanel {
 
     private int buttonWidth(JButton button) {
         FontMetrics metrics = button.getFontMetrics(button.getFont());
-        int width = metrics.stringWidth(button.getText()) + 42;
-        return Math.max(130, Math.min(220, width));
+        int textWidth = metrics.stringWidth(button.getText());
+        int width = textWidth + sx(42);
+        return Math.max(sx(130), Math.min(sx(220), width));
+    }
+
+    @Override
+    protected void onScaleChanged() {
+        setScaledBounds(inputPane, INPUT_X, INPUT_Y, INPUT_W, INPUT_H);
+        setScaledBounds(pauseButton, 1222, 18, 44, 44);
+        pauseButton.setFont(scaledFont("SansSerif", Font.BOLD, 16));
+        int[] xs = { 30, 120, 210 };
+        for (int i = 0; i < powerButtons.length; i++) {
+            if (powerButtons[i] != null) {
+                setScaledBounds(powerButtons[i], xs[i], 72, 90, 52);
+                powerButtons[i].setFont(scaledFont("SansSerif", Font.BOLD, 11));
+            }
+        }
+        setScaledBounds(overlayPanel, CARD_X, CARD_Y, CARD_W, CARD_H);
+        overlayTitle.setBounds(sx(20), sx(18), sx(CARD_W - 40), sx(52));
+        overlayTitle.setFont(scaledFont("SansSerif", Font.BOLD, 32));
+        overlaySummary.setBounds(sx(40), sx(78), sx(CARD_W - 80), sx(132));
+        overlaySummary.setFont(scaledFont("SansSerif", Font.PLAIN, 17));
+        for (JButton button : overlayButtons) {
+            if (button != null) {
+                button.setFont(scaledFont("SansSerif", Font.BOLD, 14));
+            }
+        }
+        refreshPowerIcons();
+        layoutOverlayButtons();
+        fitInputFont(inputPane.getText());
+    }
+
+    public void requestTypingFocus() {
+        if (!roundActive || paused || animationLocked || stageEnded || overlay != Overlay.NONE) {
+            return;
+        }
+        if (inputPane.isFocusOwner()) {
+            return;
+        }
+        if (SwingUtilities.isEventDispatchThread()) {
+            if (isShowing()) {
+                inputPane.requestFocusInWindow();
+            }
+        } else {
+            SwingUtilities.invokeLater(this::requestTypingFocus);
+        }
+    }
+
+    private void installTypingDispatcher() {
+        if (!dispatcherInstalled) {
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(typingDispatcher);
+            dispatcherInstalled = true;
+        }
+    }
+
+    private void uninstallTypingDispatcher() {
+        if (dispatcherInstalled) {
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(typingDispatcher);
+            dispatcherInstalled = false;
+        }
+    }
+
+    private boolean dispatchTypingKey(KeyEvent e) {
+        if (!isShowing() || !roundActive || paused || animationLocked || stageEnded || overlay != Overlay.NONE) {
+            return false;
+        }
+        if (inputPane.isFocusOwner()) {
+            return false;
+        }
+        Window active = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+        if (active instanceof Dialog && ((Dialog) active).isModal()) {
+            return false;
+        }
+        if (active != null && active != SwingUtilities.getWindowAncestor(this)) {
+            return false;
+        }
+        int id = e.getID();
+        int code = e.getKeyCode();
+        boolean isTyped = id == KeyEvent.KEY_TYPED;
+        boolean isBackspace = id == KeyEvent.KEY_PRESSED && code == KeyEvent.VK_BACK_SPACE;
+        boolean isEnter = id == KeyEvent.KEY_PRESSED && code == KeyEvent.VK_ENTER;
+        boolean isNav = id == KeyEvent.KEY_PRESSED && (code == KeyEvent.VK_LEFT || code == KeyEvent.VK_RIGHT);
+        if (!isTyped && !isBackspace && !isEnter && !isNav) {
+            return false;
+        }
+        if (isTyped) {
+            char c = e.getKeyChar();
+            if (c == KeyEvent.CHAR_UNDEFINED || Character.isISOControl(c)) {
+                return false;
+            }
+            inputPane.requestFocusInWindow();
+            try {
+                StyledDocument doc = inputPane.getStyledDocument();
+                doc.insertString(inputPane.getCaretPosition(), String.valueOf(c), null);
+            } catch (BadLocationException ex) {
+                // ignore
+            }
+            return true;
+        }
+        inputPane.requestFocusInWindow();
+        if (isEnter) {
+            submitAnswer();
+            return true;
+        }
+        if (isBackspace) {
+            try {
+                StyledDocument doc = inputPane.getStyledDocument();
+                int pos = inputPane.getCaretPosition();
+                if (pos > 0 && doc.getLength() > 0) {
+                    doc.remove(pos - 1, 1);
+                }
+            } catch (BadLocationException ex) {
+                // ignore
+            }
+            return true;
+        }
+        if (isNav) {
+            int pos = inputPane.getCaretPosition();
+            if (code == KeyEvent.VK_LEFT) {
+                inputPane.setCaretPosition(Math.max(0, pos - 1));
+            } else {
+                inputPane.setCaretPosition(Math.min(inputPane.getStyledDocument().getLength(), pos + 1));
+            }
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public void removeNotify() {
+        uninstallTypingDispatcher();
+        super.removeNotify();
     }
 
     private void bindEscape() {
@@ -399,7 +622,7 @@ public class BattlePanel extends JPanel {
             overlayPanel.setVisible(false);
             paused = false;
             pauseButton.setText("");
-            inputPane.requestFocusInWindow();
+            requestTypingFocus();
         } else if (overlay == Overlay.NONE) {
             paused = true;
             showOverlay(Overlay.PAUSE);
@@ -431,7 +654,7 @@ public class BattlePanel extends JPanel {
         powerUsed[index] = true;
         usedPowerThisRound = true;
         updatePowerButtons();
-        inputPane.requestFocusInWindow();
+        requestTypingFocus();
         repaint();
     }
 
@@ -721,7 +944,21 @@ public class BattlePanel extends JPanel {
         } else if ("MONSTER_DEFEAT".equals(combatPhase)) {
             if (phaseElapsed >= 700) {
                 stageEnded = true;
-                showOverlay(Overlay.STAGE_CLEAR);
+                if (stageNumber >= 10) {
+                    if (!scoreSaved) {
+                        scoreSaved = true;
+                        if (usedCheat) {
+                            gameWindow.getGestionJeu().recordCheatStageClear(stageNumber);
+                        } else {
+                            gameWindow.getGestionJeu().recordStageClear(stageNumber, stageScore);
+                        }
+                        gameWindow.getSoundManager().playSfx("sfx_win.wav");
+                    }
+                    stopTimers();
+                    gameWindow.showVictory();
+                } else {
+                    showOverlay(Overlay.STAGE_CLEAR);
+                }
             }
         }
     }
@@ -855,13 +1092,17 @@ public class BattlePanel extends JPanel {
 
     /** Keeps even the longest Stage 9 command visible without wrapping. */
     private void fitInputFont(String typed) {
+        int marginV = Math.max(2, sx(8));
+        int marginH = Math.max(4, sx(14));
+        inputPane.setMargin(new Insets(marginV, marginH, marginV, marginH));
+        inputPane.setBorder(BorderFactory.createEmptyBorder(marginV, marginH, marginV, marginH));
         if (typed == null || typed.isEmpty()) {
-            inputPane.setFont(new Font("Monospaced", Font.BOLD, 22));
+            inputPane.setFont(scaledFont("Monospaced", Font.BOLD, 22));
             return;
         }
-        int available = INPUT_W - 36;
+        int available = Math.max(20, sx(INPUT_W) - marginH * 2 - sx(8));
         for (int size = 22; size >= 13; size--) {
-            Font font = new Font("Monospaced", Font.BOLD, size);
+            Font font = scaledFont("Monospaced", Font.BOLD, size);
             if (inputPane.getFontMetrics(font).stringWidth(typed) <= available) {
                 if (!font.equals(inputPane.getFont())) {
                     inputPane.setFont(font);
@@ -869,7 +1110,7 @@ public class BattlePanel extends JPanel {
                 return;
             }
         }
-        inputPane.setFont(new Font("Monospaced", Font.BOLD, 13));
+        inputPane.setFont(scaledFont("Monospaced", Font.BOLD, 13));
     }
 
     @Override
@@ -877,6 +1118,7 @@ public class BattlePanel extends JPanel {
         super.paintComponent(g);
         Graphics2D g2 = (Graphics2D) g.create();
         try {
+            applyLogicalTransform(g2);
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             drawBackground(g2);
             drawFighters(g2);
@@ -1037,7 +1279,7 @@ public class BattlePanel extends JPanel {
         g2.setFont(new Font("SansSerif", Font.BOLD, 17));
         g2.setColor(Color.WHITE);
         g2.drawString(hero.getShortName(), 22, 32);
-        drawSegmentedHealth(g2, 22, 44, 300, 24);
+        drawHeartsHealth(g2, 78, 42, hero.getCurrentHpSegments(), hero.getMaxHpSegments());
 
         String title = "Stage " + stageNumber + " — " + monster.getName();
         g2.setFont(new Font("SansSerif", Font.BOLD, 19));
@@ -1090,22 +1332,131 @@ public class BattlePanel extends JPanel {
         g2.drawString(text, centerX - metrics.stringWidth(text) / 2, y);
     }
 
-    private void drawSegmentedHealth(Graphics2D g2, int x, int y, int width, int height) {
-        int segments = Math.max(1, hero.getMaxHpSegments());
-        int gap = 4;
-        int segmentWidth = (width - gap * (segments - 1)) / segments;
-        int current = hero.getCurrentHpSegments();
-        for (int i = 0; i < segments; i++) {
-            Color color = i < current
-                    ? (current <= 1 ? new Color(235, 70, 70)
-                            : current <= 2 ? new Color(240, 170, 60) : new Color(100, 220, 110))
-                    : new Color(45, 50, 56);
-            g2.setColor(color);
-            g2.fillRoundRect(x + i * (segmentWidth + gap), y, segmentWidth, height, 5, 5);
-            g2.setColor(new Color(200, 205, 210));
-            g2.setStroke(new BasicStroke(1f));
-            g2.drawRoundRect(x + i * (segmentWidth + gap), y, segmentWidth, height, 5, 5);
+    private void drawHeartsHealth(Graphics2D g2, int x, int y, int current, int max) {
+        int total = Math.max(1, max);
+        int heartW = 30;
+        int heartH = 26;
+        int gap = 6;
+
+        if (displayedHpSegments == -1) {
+            displayedHpSegments = current;
         }
+        if (current != displayedHpSegments) {
+            hpAnimHeal = current > displayedHpSegments;
+            hpAnimStartNanos = System.nanoTime();
+            displayedHpSegments = current;
+        }
+
+        float anim = 0f;
+        if (hpAnimStartNanos > 0L) {
+            long elapsedMs = (System.nanoTime() - hpAnimStartNanos) / 1_000_000L;
+            if (elapsedMs < 260) {
+                anim = 1f - (elapsedMs / 260f);
+            } else {
+                hpAnimStartNanos = 0L;
+            }
+        }
+
+        for (int i = 0; i < total; i++) {
+            int hx = x + i * (heartW + gap);
+            int hy = y;
+            boolean filled = i < current;
+            boolean changedHeart = (hpAnimStartNanos > 0L)
+                    && ((hpAnimHeal && i == current - 1) || (!hpAnimHeal && i == current));
+
+            double scale = 1.0;
+            int alphaBoost = 0;
+            if (changedHeart && anim > 0f) {
+                scale = 1.0 + (hpAnimHeal ? 0.18 : 0.12) * anim;
+                alphaBoost = Math.round(70 * anim);
+            }
+            if (changedHeart && !hpAnimHeal && anim > 0f) {
+                // brief flicker on the heart that was just lost
+                if (((System.nanoTime() / 50_000_000L) % 2L) == 0L) {
+                    alphaBoost = 120;
+                }
+            }
+
+            java.awt.geom.AffineTransform oldTx = g2.getTransform();
+            if (scale != 1.0) {
+                double cx = hx + heartW / 2.0;
+                double cy = hy + heartH / 2.0;
+                g2.translate(cx, cy);
+                g2.scale(scale, scale);
+                g2.translate(-cx, -cy);
+            }
+
+            drawPixelHeart(g2, hx, hy, heartW, heartH, filled, alphaBoost);
+
+            g2.setTransform(oldTx);
+        }
+    }
+
+    private void drawPixelHeart(Graphics2D g2, int x, int y, int w, int h, boolean filled, int alphaBoost) {
+        // Retro pixel-art heart built from blocks (crisp at any scale).
+        int cols = 13;
+        int rows = 11;
+        int px = Math.max(2, w / cols);
+        int py = Math.max(2, h / rows);
+        int gridW = px * cols;
+        int gridH = py * rows;
+        int ox = x + (w - gridW) / 2;
+        int oy = y + (h - gridH) / 2;
+
+        // 1 = outline, 2 = body, 3 = dark shade, 4 = highlight, 0 = empty
+        int[][] shape = {
+                {0,0,1,1,1,0,0,0,1,1,1,0,0},
+                {0,1,2,2,2,1,0,1,2,2,2,1,0},
+                {1,2,4,4,2,2,1,2,2,2,2,2,1},
+                {1,2,4,2,2,2,2,2,2,2,2,2,1},
+                {1,2,2,2,2,2,2,2,2,2,2,2,1},
+                {1,2,2,2,2,2,2,2,2,2,2,3,1},
+                {0,1,2,2,2,2,2,2,2,2,3,1,0},
+                {0,0,1,2,2,2,2,2,2,3,1,0,0},
+                {0,0,0,1,2,2,2,2,3,1,0,0,0},
+                {0,0,0,0,1,2,2,3,1,0,0,0,0},
+                {0,0,0,0,0,1,1,1,0,0,0,0,0}
+        };
+
+        Color outline = filled ? new Color(43, 14, 20) : new Color(78, 84, 92);
+        Color body = filled ? new Color(229, 40, 62) : new Color(31, 36, 43);
+        Color shade = filled ? new Color(166, 24, 42) : new Color(24, 28, 34);
+        Color hi = filled ? new Color(255, 168, 180) : new Color(52, 58, 66);
+        Color hi2 = filled ? Color.WHITE : new Color(70, 76, 84);
+
+        if (alphaBoost > 0 && filled) {
+            body = brighten(body, alphaBoost);
+            shade = brighten(shade, alphaBoost / 2);
+            hi = brighten(hi, alphaBoost / 3);
+        }
+
+        Object oldHint = g2.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                int v = shape[row][col];
+                if (v == 0) {
+                    continue;
+                }
+                Color c;
+                if (v == 1) c = outline;
+                else if (v == 2) c = body;
+                else if (v == 3) c = shade;
+                else c = (row <= 2 && col <= 3) ? hi2 : hi;
+                g2.setColor(c);
+                g2.fillRect(ox + col * px, oy + row * py, px, py);
+            }
+        }
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, oldHint);
+    }
+
+    private static Color brighten(Color c, int amount) {
+        int a = Math.max(0, Math.min(255, amount));
+        return new Color(
+                Math.min(255, c.getRed() + a),
+                Math.min(255, c.getGreen() + a),
+                Math.min(255, c.getBlue() + a),
+                c.getAlpha());
     }
 
     private void drawChallenge(Graphics2D g2) {
@@ -1274,7 +1625,7 @@ public class BattlePanel extends JPanel {
     private static class PowerButton extends JButton {
 
         private final String label;
-        private final ImageIcon icon;
+        private ImageIcon icon;
         private boolean dimmed;
         private boolean hovering;
 
@@ -1307,6 +1658,11 @@ public class BattlePanel extends JPanel {
 
         void setDimmed(boolean dimmed) {
             this.dimmed = dimmed;
+            repaint();
+        }
+
+        void setIconImage(BufferedImage image) {
+            this.icon = image == null ? null : new ImageIcon(image);
             repaint();
         }
 

@@ -1,8 +1,18 @@
-import java.awt.BorderLayout;
-import java.awt.CardLayout;
+import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.GraphicsDevice;
+import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import javax.swing.AbstractAction;
+import javax.swing.ActionMap;
+import javax.swing.InputMap;
+import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
+import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 
 /** Main application frame: owns shared managers and switches UI cards. */
 public class GameWindow extends JFrame {
@@ -25,7 +35,12 @@ public class GameWindow extends JFrame {
     private Personnage selectedHero = new Riyad();
     private int currentStage = 1;
 
-    private final JPanel cards = new JPanel(new CardLayout());
+    private final JPanel viewport = new JPanel(null) {
+        @Override
+        public void doLayout() {
+            layoutActiveCard();
+        }
+    };
     private final CutscenePanel cutscenePanel;
     private final MainMenuPanel mainMenuPanel;
     private final CharacterSelectPanel characterSelectPanel;
@@ -34,33 +49,39 @@ public class GameWindow extends JFrame {
     private final BattlePanel battlePanel;
     private final VictoryPanel victoryPanel;
 
+    private ScaledGamePanel activePanel;
+    private double uiScale = 1.0;
+    private int uiOffsetX = 0;
+    private int uiOffsetY = 0;
+    private boolean fullscreen = false;
+    private Rectangle savedWindowBounds;
+
     public GameWindow() {
         super("OAK");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setResizable(false);
 
-        // Fixed canvas: pack() sizes the frame around this exact client area,
-        // so the OS title bar never shrinks the 1280x720 game surface.
-        cards.setPreferredSize(new Dimension(CANVAS_WIDTH, CANVAS_HEIGHT));
+        viewport.setBackground(Color.BLACK);
+        viewport.setPreferredSize(new Dimension(CANVAS_WIDTH, CANVAS_HEIGHT));
 
         cutscenePanel = new CutscenePanel(this);
         mainMenuPanel = new MainMenuPanel(this);
         characterSelectPanel = new CharacterSelectPanel(this);
         mapPanel = new MapPanel(this);
         stageLoadingPanel = new StageLoadingPanel(this);
-
         battlePanel = new BattlePanel(this);
         victoryPanel = new VictoryPanel(this);
 
-        cards.add(cutscenePanel, CARD_CUTSCENE);
-        cards.add(mainMenuPanel, CARD_MENU);
-        cards.add(characterSelectPanel, CARD_SELECT);
-        cards.add(mapPanel, CARD_MAP);
-        cards.add(stageLoadingPanel, CARD_LOADING);
-        cards.add(battlePanel, CARD_BATTLE);
-        cards.add(victoryPanel, CARD_VICTORY);
+        addCard(cutscenePanel);
+        addCard(mainMenuPanel);
+        addCard(characterSelectPanel);
+        addCard(mapPanel);
+        addCard(stageLoadingPanel);
+        addCard(battlePanel);
+        addCard(victoryPanel);
 
-        add(cards, BorderLayout.CENTER);
+        setContentPane(viewport);
+        bindGlobalKeys();
         pack();
         setLocationRelativeTo(null);
 
@@ -71,25 +92,25 @@ public class GameWindow extends JFrame {
     public void showCutscene() {
         stopAnimatedTimers();
         cutscenePanel.onShow();
-        showCard(CARD_CUTSCENE);
+        showCard(cutscenePanel);
     }
 
     public void showMenu() {
         stopAnimatedTimers();
         mainMenuPanel.onShow();
-        showCard(CARD_MENU);
+        showCard(mainMenuPanel);
     }
 
     public void showCharacterSelect() {
         stopAnimatedTimers();
         characterSelectPanel.onShow();
-        showCard(CARD_SELECT);
+        showCard(characterSelectPanel);
     }
 
     public void showMap() {
         stopAnimatedTimers();
         mapPanel.refresh();
-        showCard(CARD_MAP);
+        showCard(mapPanel);
     }
 
     public void startStageLoading(int stage) {
@@ -100,7 +121,7 @@ public class GameWindow extends JFrame {
         currentStage = stage;
         Monstre monster = MonsterFactory.createMonster(stage);
         stageLoadingPanel.prepareStage(monster);
-        showCard(CARD_LOADING);
+        showCard(stageLoadingPanel);
     }
 
     public void startBattle(int stage) {
@@ -110,18 +131,74 @@ public class GameWindow extends JFrame {
         stopAnimatedTimers();
         currentStage = stage;
         battlePanel.startStage(stage);
-        showCard(CARD_BATTLE);
+        showCard(battlePanel);
     }
 
     public void showVictory() {
         stopAnimatedTimers();
         victoryPanel.onShow();
-        showCard(CARD_VICTORY);
+        showCard(victoryPanel);
     }
 
     public void openSettings() {
         SettingsDialog dialog = new SettingsDialog(this);
         dialog.setVisible(true);
+    }
+
+    public void toggleFullscreen() {
+        ScaledGamePanel panelBefore = activePanel;
+        if (!fullscreen) {
+            savedWindowBounds = getBounds();
+            Rectangle screenBounds = getCurrentScreenBounds();
+            dispose();
+            setUndecorated(true);
+            setResizable(false);
+            setBounds(screenBounds);
+            fullscreen = true;
+            setVisible(true);
+            toFront();
+        } else {
+            Rectangle restore = savedWindowBounds;
+            dispose();
+            setUndecorated(false);
+            setResizable(false);
+            fullscreen = false;
+            if (restore != null && restore.width > 0 && restore.height > 0) {
+                setBounds(restore);
+            } else {
+                viewport.setPreferredSize(new Dimension(CANVAS_WIDTH, CANVAS_HEIGHT));
+                pack();
+                setLocationRelativeTo(null);
+            }
+            setVisible(true);
+            toFront();
+        }
+        showCard(panelBefore);
+        viewport.revalidate();
+        viewport.repaint();
+        restoreFocusForActivePanel();
+    }
+
+    public boolean isFullscreen() {
+        return fullscreen;
+    }
+
+    public double getUiScale() {
+        return uiScale;
+    }
+
+    public int getUiOffsetX() {
+        return uiOffsetX;
+    }
+
+    public int getUiOffsetY() {
+        return uiOffsetY;
+    }
+
+    public void refreshLayout() {
+        layoutActiveCard();
+        viewport.revalidate();
+        viewport.repaint();
     }
 
     public AssetManager getAssetManager() {
@@ -172,9 +249,82 @@ public class GameWindow extends JFrame {
         this.currentStage = currentStage;
     }
 
-    private void showCard(String name) {
-        CardLayout layout = (CardLayout) cards.getLayout();
-        layout.show(cards, name);
+    private void addCard(ScaledGamePanel panel) {
+        panel.setVisible(false);
+        viewport.add(panel);
+    }
+
+    private void showCard(ScaledGamePanel panel) {
+        if (panel == null) {
+            panel = mainMenuPanel;
+        }
+        for (java.awt.Component component : viewport.getComponents()) {
+            component.setVisible(component == panel);
+        }
+        activePanel = panel;
+        layoutActiveCard();
+        viewport.repaint();
+        restoreFocusForActivePanel();
+    }
+
+    private void layoutActiveCard() {
+        int width = Math.max(1, viewport.getWidth());
+        int height = Math.max(1, viewport.getHeight());
+        uiScale = Math.min(width / (double) CANVAS_WIDTH, height / (double) CANVAS_HEIGHT);
+        if (uiScale <= 0) {
+            uiScale = 1.0;
+        }
+        int scaledWidth = (int) Math.round(CANVAS_WIDTH * uiScale);
+        int scaledHeight = (int) Math.round(CANVAS_HEIGHT * uiScale);
+        uiOffsetX = (width - scaledWidth) / 2;
+        uiOffsetY = (height - scaledHeight) / 2;
+        if (activePanel != null) {
+            activePanel.setBounds(uiOffsetX, uiOffsetY, scaledWidth, scaledHeight);
+            activePanel.doLayout();
+        }
+    }
+
+    private void restoreFocusForActivePanel() {
+        SwingUtilities.invokeLater(() -> {
+            if (activePanel == battlePanel) {
+                battlePanel.requestTypingFocus();
+            } else if (activePanel != null) {
+                activePanel.requestFocusInWindow();
+            }
+        });
+    }
+
+    private void bindGlobalKeys() {
+        InputMap inputMap = viewport.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ActionMap actionMap = viewport.getActionMap();
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_F11, 0), "oak-toggle-fullscreen");
+        actionMap.put("oak-toggle-fullscreen", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                toggleFullscreen();
+            }
+        });
+        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_F11, 0), "oak-toggle-fullscreen");
+        getRootPane().getActionMap().put("oak-toggle-fullscreen", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                toggleFullscreen();
+            }
+        });
+    }
+
+    private Rectangle getCurrentScreenBounds() {
+        GraphicsDevice device = getGraphicsConfiguration() == null
+                ? GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
+                : getGraphicsConfiguration().getDevice();
+        if (device == null) {
+            device = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice();
+        }
+        if (device != null && device.getDefaultConfiguration() != null) {
+            return device.getDefaultConfiguration().getBounds();
+        }
+        return new Rectangle(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     }
 
     private void stopAnimatedTimers() {

@@ -1,5 +1,6 @@
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
@@ -14,12 +15,11 @@ import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
-import javax.swing.JPanel;
 import javax.swing.JProgressBar;
 import javax.swing.Timer;
 
 /** Pre-battle briefing: professor hint, monster preview and a timed loading bar. */
-public class StageLoadingPanel extends JPanel {
+public class StageLoadingPanel extends ScaledGamePanel {
 
     private static final int LOAD_DURATION_MS = 2200;
     private static final int TICK_MS = 30;
@@ -30,45 +30,39 @@ public class StageLoadingPanel extends JPanel {
     private final JLabel titleLabel;
     private final JLabel readyLabel;
     private final JButton startButton;
+    private final JButton backButton;
 
     private Monstre monster;
     private double progress = 0;
 
     public StageLoadingPanel(GameWindow game) {
+        super(game);
         this.game = game;
-        setLayout(null);
-        setPreferredSize(new java.awt.Dimension(GameWindow.CANVAS_WIDTH, GameWindow.CANVAS_HEIGHT));
+        setOpaque(false);
 
-        JButton back = new JButton("Back");
-        back.setFont(new Font("SansSerif", Font.BOLD, 14));
-        back.setForeground(Color.WHITE);
-        back.setBackground(new Color(96, 102, 110));
-        back.setFocusPainted(false);
-        back.setBounds(24, 20, 100, 38);
-        back.addActionListener(e -> {
+        backButton = new JButton("Back");
+        backButton.setForeground(Color.WHITE);
+        backButton.setBackground(new Color(96, 102, 110));
+        backButton.setFocusPainted(false);
+        backButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        backButton.addActionListener(e -> {
             stopTimers();
             game.showMap();
         });
-        add(back);
+        add(backButton);
 
         titleLabel = new JLabel("", javax.swing.SwingConstants.CENTER);
-        titleLabel.setFont(new Font("SansSerif", Font.BOLD, 28));
         titleLabel.setForeground(new Color(255, 215, 0));
-        titleLabel.setBounds(280, 28, 720, 46);
         add(titleLabel);
 
         progressBar = new JProgressBar(0, 100);
-        progressBar.setBounds(340, 606, 600, 26);
         progressBar.setForeground(new Color(120, 220, 120));
         progressBar.setBackground(new Color(40, 46, 54));
-        progressBar.setBorder(BorderFactory.createLineBorder(new Color(255, 215, 0), 2, true));
         progressBar.setStringPainted(true);
         add(progressBar);
 
         readyLabel = new JLabel("Ready!", javax.swing.SwingConstants.CENTER);
-        readyLabel.setFont(new Font("SansSerif", Font.BOLD, 20));
         readyLabel.setForeground(new Color(255, 225, 90));
-        readyLabel.setBounds(540, 560, 200, 34);
         readyLabel.setVisible(false);
         add(readyLabel);
 
@@ -77,6 +71,7 @@ public class StageLoadingPanel extends JPanel {
         add(startButton);
 
         loadTimer = new Timer(TICK_MS, e -> advanceLoading());
+        onScaleChanged();
     }
 
     public void prepareStage(Monstre monster) {
@@ -95,6 +90,38 @@ public class StageLoadingPanel extends JPanel {
         loadTimer.stop();
     }
 
+    @Override
+    protected void onScaleChanged() {
+        setScaledBounds(backButton, 24, 20, 100, 38);
+        backButton.setFont(scaledFont("SansSerif", Font.BOLD, 14));
+        setScaledBounds(titleLabel, 280, 28, 720, 46);
+        titleLabel.setFont(scaledFont("SansSerif", Font.BOLD, 28));
+        setScaledBounds(progressBar, 340, 606, 600, 26);
+        progressBar.setFont(scaledFont("SansSerif", Font.BOLD, 12));
+        progressBar.setBorder(BorderFactory.createLineBorder(new Color(255, 215, 0),
+                Math.max(1, sx(2)), true));
+        setScaledBounds(readyLabel, 540, 560, 200, 34);
+        readyLabel.setFont(scaledFont("SansSerif", Font.BOLD, 20));
+        setScaledBounds(startButton, 530, 640, 220, 74);
+        startButton.setFont(scaledFont("SansSerif", Font.BOLD, 18));
+        updateStartIcon();
+    }
+
+    private void updateStartIcon() {
+        BufferedImage normal = game.getAssetManager().getScaledImageFit("start.png", sx(220), sx(74));
+        if (normal != null) {
+            startButton.setIcon(new ImageIcon(normal));
+            startButton.setText("");
+            startButton.setContentAreaFilled(false);
+            startButton.setBorderPainted(false);
+        } else {
+            startButton.setIcon(null);
+            startButton.setText("START BATTLE");
+            startButton.setContentAreaFilled(true);
+            startButton.setBorder(BorderFactory.createLineBorder(new Color(210, 214, 220), Math.max(1, sx(3)), true));
+        }
+    }
+
     private void advanceLoading() {
         progress += 100.0 * TICK_MS / LOAD_DURATION_MS;
         if (progress >= 100.0) {
@@ -108,20 +135,12 @@ public class StageLoadingPanel extends JPanel {
     }
 
     private JButton createStartButton() {
-        BufferedImage normal = game.getAssetManager().getScaledImageFit("start.png", 220, 74);
         JButton button = new JButton();
-        if (normal != null) {
-            button.setIcon(new ImageIcon(normal));
-        } else {
-            button.setText("START BATTLE");
-        }
-        button.setFont(new Font("SansSerif", Font.BOLD, 18));
         button.setForeground(Color.WHITE);
         button.setBackground(new Color(96, 102, 110));
-        button.setBorder(BorderFactory.createLineBorder(new Color(210, 214, 220), 3, true));
         button.setFocusPainted(false);
-        button.setContentAreaFilled(normal == null);
-        button.setBounds(530, 640, 220, 74);
+        button.setOpaque(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         button.addActionListener(e -> {
             if (monster != null) {
                 game.startBattle(monster.getStageNumber());
@@ -130,12 +149,16 @@ public class StageLoadingPanel extends JPanel {
         button.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseEntered(MouseEvent e) {
-                button.setBorder(BorderFactory.createLineBorder(new Color(255, 220, 40), 4, true));
+                if (button.getIcon() == null) {
+                    button.setBorder(BorderFactory.createLineBorder(new Color(255, 220, 40), Math.max(1, sx(4)), true));
+                }
             }
 
             @Override
             public void mouseExited(MouseEvent e) {
-                button.setBorder(BorderFactory.createLineBorder(new Color(210, 214, 220), 3, true));
+                if (button.getIcon() == null) {
+                    button.setBorder(BorderFactory.createLineBorder(new Color(210, 214, 220), Math.max(1, sx(3)), true));
+                }
             }
         });
         return button;
@@ -146,6 +169,7 @@ public class StageLoadingPanel extends JPanel {
         super.paintComponent(g);
         Graphics2D g2 = (Graphics2D) g.create();
         try {
+            applyLogicalTransform(g2);
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             drawBackdrop(g2);
             if (monster == null) {

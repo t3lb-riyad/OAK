@@ -1,5 +1,6 @@
 import java.awt.AlphaComposite;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.GradientPaint;
@@ -13,11 +14,10 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
-import javax.swing.JPanel;
 import javax.swing.Timer;
 
 /** Intro cutscene: animated characters and a word-wrapped typewriter dialogue. */
-public class CutscenePanel extends JPanel {
+public class CutscenePanel extends ScaledGamePanel {
 
     private static final int GROUND_Y = 670;
     private static final int DIALOGUE_X = 50;
@@ -37,7 +37,9 @@ public class CutscenePanel extends JPanel {
 
     private final GameWindow game;
     private final Timer typeTimer;
+    private final JButton continueButton;
     private final JButton startButton;
+    private final JButton skipButton;
 
     private int lineIndex = 0;
     private int charIndex = 0;
@@ -45,24 +47,25 @@ public class CutscenePanel extends JPanel {
     private boolean lineComplete = false;
 
     public CutscenePanel(GameWindow game) {
+        super(game);
         this.game = game;
-        setLayout(null);
-        setPreferredSize(new java.awt.Dimension(GameWindow.CANVAS_WIDTH, GameWindow.CANVAS_HEIGHT));
+        setOpaque(false);
 
-        JButton continueButton = createImageButton("continue.png", 150, 50, CONTINUE_X, BUTTON_Y);
+        continueButton = createImageButton("continue.png", "CONTINUE");
         continueButton.addActionListener(e -> advanceOrFinish());
         add(continueButton);
 
-        startButton = createImageButton("start.png", 150, 50, START_X, BUTTON_Y);
+        startButton = createImageButton("start.png", "START");
         startButton.addActionListener(e -> game.showMenu());
         startButton.setVisible(false);
         add(startButton);
 
-        JButton skipButton = createStoneButton("Skip", 1130, 18, 110, 34);
+        skipButton = createStoneButton("Skip");
         skipButton.addActionListener(e -> game.showMenu());
         add(skipButton);
 
         typeTimer = new Timer(25, e -> advanceTyping());
+        onScaleChanged();
     }
 
     public void onShow() {
@@ -78,6 +81,20 @@ public class CutscenePanel extends JPanel {
 
     public void stopTimers() {
         typeTimer.stop();
+    }
+
+    @Override
+    protected void onScaleChanged() {
+        setScaledBounds(continueButton, CONTINUE_X, BUTTON_Y, 150, 50);
+        setScaledBounds(startButton, START_X, BUTTON_Y, 150, 50);
+        setScaledBounds(skipButton, 1130, 18, 110, 34);
+        updateButtonIcons();
+    }
+
+    private void updateButtonIcons() {
+        applyImageIcon(continueButton, "continue.png", 150, 50, "CONTINUE");
+        applyImageIcon(startButton, "start.png", 150, 50, "START");
+        styleStone(skipButton);
     }
 
     private void advanceTyping() {
@@ -123,6 +140,7 @@ public class CutscenePanel extends JPanel {
         super.paintComponent(g);
         Graphics2D g2 = (Graphics2D) g.create();
         try {
+            applyLogicalTransform(g2);
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             drawBackground(g2);
             drawCast(g2);
@@ -170,7 +188,6 @@ public class CutscenePanel extends JPanel {
         g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1.0f));
     }
 
-    /** Rows of fully transparent pixels below the last visible sprite row. */
     private int visibleBottomPadding(BufferedImage image) {
         for (int y = image.getHeight() - 1; y >= 0; y--) {
             for (int x = 0; x < image.getWidth(); x++) {
@@ -250,20 +267,14 @@ public class CutscenePanel extends JPanel {
         return lines;
     }
 
-    private JButton createImageButton(String file, int w, int h, int x, int y) {
-        BufferedImage normal = game.getAssetManager().getScaledImageFit(file, w, h);
+    private JButton createImageButton(String file, String fallback) {
         JButton button = new JButton();
-        if (normal != null) {
-            button.setIcon(new ImageIcon(normal));
-        } else {
-            button.setText(file.equals("start.png") ? "START" : "CONTINUE");
-            styleStone(button);
-        }
-        button.setBounds(x, y, w, h);
         button.setContentAreaFilled(false);
         button.setBorderPainted(false);
         button.setFocusPainted(false);
         button.setOpaque(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setText(fallback);
         button.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseEntered(MouseEvent e) {
@@ -278,18 +289,32 @@ public class CutscenePanel extends JPanel {
         return button;
     }
 
-    private JButton createStoneButton(String text, int x, int y, int w, int h) {
+    private void applyImageIcon(JButton button, String file, int w, int h, String fallback) {
+        BufferedImage normal = game.getAssetManager().getScaledImageFit(file, sx(w), sx(h));
+        if (normal != null) {
+            button.setIcon(new ImageIcon(normal));
+            button.setText("");
+            button.setContentAreaFilled(false);
+            button.setBorderPainted(false);
+        } else {
+            button.setIcon(null);
+            button.setText(fallback);
+            styleStone(button);
+        }
+    }
+
+    private JButton createStoneButton(String text) {
         JButton button = new JButton(text);
         styleStone(button);
-        button.setBounds(x, y, w, h);
         return button;
     }
 
     private void styleStone(JButton button) {
-        button.setFont(new Font("SansSerif", Font.BOLD, 14));
+        button.setFont(scaledFont("SansSerif", Font.BOLD, 14));
         button.setForeground(Color.WHITE);
         button.setBackground(new Color(96, 102, 110));
         button.setBorder(javax.swing.BorderFactory.createLineBorder(new Color(200, 205, 210), 2, true));
         button.setFocusPainted(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     }
 }

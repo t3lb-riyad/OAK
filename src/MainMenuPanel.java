@@ -12,7 +12,6 @@ import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
-import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -22,7 +21,7 @@ import javax.swing.Timer;
 import javax.swing.border.LineBorder;
 
 /** Main menu: player card, professor dialogue, hero reveal and navigation. */
-public class MainMenuPanel extends JPanel {
+public class MainMenuPanel extends ScaledGamePanel {
 
     private static final String PROFESSOR_LINE =
             "I have brought you here to unite in order to save the university.";
@@ -44,6 +43,8 @@ public class MainMenuPanel extends JPanel {
     private final JLabel statsLabel;
     private final JButton playButton;
     private final JButton settingsButton;
+    private final JButton fullscreenButton;
+    private final JButton saveButton;
     private final Timer typeTimer;
 
     private boolean hasShownOnce = false;
@@ -52,18 +53,15 @@ public class MainMenuPanel extends JPanel {
     private String typedText = "";
 
     public MainMenuPanel(GameWindow game) {
+        super(game);
         this.game = game;
         this.titleGold = sampleGateGold();
-        setLayout(null);
-        setPreferredSize(new java.awt.Dimension(GameWindow.CANVAS_WIDTH, GameWindow.CANVAS_HEIGHT));
+        setOpaque(false);
 
         nameField = new JTextField("Player", 12);
-        nameField.setBounds(42, 112, 190, 30);
-        nameField.setFont(new Font("SansSerif", Font.PLAIN, 15));
         add(nameField);
 
-        JButton saveButton = new JButton("Save");
-        saveButton.setBounds(42, 150, 96, 30);
+        saveButton = new JButton("Save");
         saveButton.setFocusPainted(false);
         saveButton.addActionListener(e -> {
             game.getGestionJeu().selectOrCreatePlayer(nameField.getText());
@@ -72,12 +70,10 @@ public class MainMenuPanel extends JPanel {
         add(saveButton);
 
         statsLabel = new JLabel();
-        statsLabel.setBounds(42, 190, 220, 24);
-        statsLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
         statsLabel.setForeground(new Color(255, 220, 90));
         add(statsLabel);
 
-        playButton = createImageButton("play.png", PLAY_W, PLAY_H, PLAY_X, PLAY_Y);
+        playButton = createImageButton("play.png", PLAY_W, PLAY_H);
         playButton.addActionListener(e -> game.showCharacterSelect());
         add(playButton);
 
@@ -85,7 +81,12 @@ public class MainMenuPanel extends JPanel {
         settingsButton.addActionListener(e -> game.openSettings());
         add(settingsButton);
 
+        fullscreenButton = createFullscreenButton();
+        fullscreenButton.addActionListener(e -> game.toggleFullscreen());
+        add(fullscreenButton);
+
         typeTimer = new Timer(25, e -> advanceAnimation());
+        onScaleChanged();
     }
 
     public void onShow() {
@@ -133,10 +134,48 @@ public class MainMenuPanel extends JPanel {
     }
 
     @Override
+    protected void onScaleChanged() {
+        setScaledBounds(nameField, 42, 112, 190, 30);
+        nameField.setFont(scaledFont("SansSerif", Font.PLAIN, 15));
+        setScaledBounds(saveButton, 42, 150, 96, 30);
+        saveButton.setFont(scaledFont("SansSerif", Font.BOLD, 13));
+        setScaledBounds(statsLabel, 42, 190, 220, 24);
+        statsLabel.setFont(scaledFont("SansSerif", Font.BOLD, 13));
+        setScaledBounds(playButton, PLAY_X, PLAY_Y, PLAY_W, PLAY_H);
+        setScaledBounds(settingsButton, 1180, 620, 68, 68);
+        setScaledBounds(fullscreenButton, 1102, 626, 62, 56);
+        fullscreenButton.setFont(scaledFont("SansSerif", Font.BOLD, 18));
+        fullscreenButton.setToolTipText("Toggle Fullscreen (F11)");
+        updateButtonIcons();
+    }
+
+    private void updateButtonIcons() {
+        int pw = Math.max(1, sx(PLAY_W));
+        int ph = Math.max(1, sx(PLAY_H));
+        if (playButton instanceof GlowImageButton) {
+            BufferedImage raw = game.getAssetManager().getScaledImageFit("play.png", pw, ph);
+            BufferedImage tinted = game.getAssetManager().createTintedImage("play.png", pw, ph,
+                    new Color(255, 220, 40), 0.55f);
+            ((GlowImageButton) playButton).setIcons(raw == null ? null : new ImageIcon(raw),
+                    tinted == null ? null : new ImageIcon(tinted));
+        }
+        int gear = Math.max(1, sx(60));
+        int gearHover = Math.max(1, sx(68));
+        BufferedImage normal = game.getAssetManager().getScaledImageFit("icon_settings.png", gear, gear);
+        BufferedImage hover = game.getAssetManager().getScaledImageFit("icon_settings.png", gearHover, gearHover);
+        if (normal != null) {
+            settingsButton.setIcon(new ImageIcon(normal));
+        }
+        settingsButton.putClientProperty("normalIcon", normal == null ? null : new ImageIcon(normal));
+        settingsButton.putClientProperty("hoverIcon", hover == null ? null : new ImageIcon(hover));
+    }
+
+    @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
         Graphics2D g2 = (Graphics2D) g.create();
         try {
+            applyLogicalTransform(g2);
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             drawBackground(g2);
             drawTitle(g2);
@@ -161,7 +200,6 @@ public class MainMenuPanel extends JPanel {
         g2.fillRect(0, 0, GameWindow.CANVAS_WIDTH, GameWindow.CANVAS_HEIGHT);
     }
 
-    /** Samples the gold lettering region of the university sign in the source image. */
     private Color sampleGateGold() {
         BufferedImage background = game.getAssetManager().getImage("bg_university_front.jpg");
         if (background == null) {
@@ -179,11 +217,11 @@ public class MainMenuPanel extends JPanel {
             for (int x = x0; x <= x1; x++) {
                 int rgb = background.getRGB(x, y);
                 int r = (rgb >> 16) & 0xFF;
-                int g = (rgb >> 8) & 0xFF;
+                int gv = (rgb >> 8) & 0xFF;
                 int b = rgb & 0xFF;
-                if (r >= 210 && g >= 150 && b <= 140 && r - b >= 70 && g - b >= 40) {
+                if (r >= 210 && gv >= 150 && b <= 140 && r - b >= 70 && gv - b >= 40) {
                     red += r;
-                    green += g;
+                    green += gv;
                     blue += b;
                     count++;
                 }
@@ -283,7 +321,6 @@ public class MainMenuPanel extends JPanel {
         g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1f));
     }
 
-    /** Bottom rows of fully transparent pixels in a scaled sprite (alpha <= 15). */
     private int visibleBottomPadding(BufferedImage image) {
         for (int y = image.getHeight() - 1; y >= 0; y--) {
             for (int x = 0; x < image.getWidth(); x++) {
@@ -323,44 +360,25 @@ public class MainMenuPanel extends JPanel {
         return lines;
     }
 
-    private JButton createImageButton(String file, int w, int h, int x, int y) {
-        ImageIcon normal = null;
-        BufferedImage raw = game.getAssetManager().getScaledImageFit(file, w, h);
-        if (raw != null) {
-            normal = new ImageIcon(raw);
-        }
-        BufferedImage tinted = game.getAssetManager().createTintedImage(
-                file, w, h, new Color(255, 220, 40), 0.55f);
-        GlowImageButton button = new GlowImageButton(
-                normal, tinted == null ? null : new ImageIcon(tinted));
-        if (normal == null) {
-            button.setText("PLAY");
-        }
-        button.setBounds(x, y, w, h);
+    private JButton createImageButton(String file, int w, int h) {
+        GlowImageButton button = new GlowImageButton(null, null);
+        button.setText("");
         return button;
     }
 
     private JButton createGearButton() {
-        BufferedImage normal = game.getAssetManager().getScaledImageFit("icon_settings.png", 60, 60);
-        BufferedImage hover = game.getAssetManager().getScaledImageFit("icon_settings.png", 68, 68);
         JButton button = new JButton();
-        if (normal != null) {
-            button.setIcon(new ImageIcon(normal));
-        } else {
-            button.setText("SETTINGS");
-        }
-        button.setBounds(1180, 620, 68, 68);
         button.setContentAreaFilled(false);
         button.setBorderPainted(false);
         button.setFocusPainted(false);
         button.setOpaque(false);
-        final ImageIcon normalIcon = normal == null ? null : new ImageIcon(normal);
-        final ImageIcon hoverIcon = hover == null ? null : new ImageIcon(hover);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         button.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseEntered(MouseEvent e) {
-                if (hoverIcon != null) {
-                    button.setIcon(hoverIcon);
+                ImageIcon hover = (ImageIcon) button.getClientProperty("hoverIcon");
+                if (hover != null) {
+                    button.setIcon(hover);
                 }
                 button.setBorderPainted(true);
                 button.setBorder(new LineBorder(new Color(255, 215, 0), 2, true));
@@ -368,8 +386,9 @@ public class MainMenuPanel extends JPanel {
 
             @Override
             public void mouseExited(MouseEvent e) {
-                if (normalIcon != null) {
-                    button.setIcon(normalIcon);
+                ImageIcon normal = (ImageIcon) button.getClientProperty("normalIcon");
+                if (normal != null) {
+                    button.setIcon(normal);
                 }
                 button.setBorderPainted(false);
             }
@@ -377,11 +396,54 @@ public class MainMenuPanel extends JPanel {
         return button;
     }
 
-    /** Borderless image button with a soft golden hover glow. */
+    private JButton createFullscreenButton() {
+        JButton button = new JButton() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                try {
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    if (getModel().isRollover()) {
+                        g2.setColor(new Color(255, 215, 0, 45));
+                        g2.fillRoundRect(2, 2, getWidth() - 4, getHeight() - 4, 12, 12);
+                        g2.setColor(new Color(255, 225, 90));
+                    } else {
+                        g2.setColor(new Color(220, 220, 220));
+                    }
+                    int m = 14;
+                    int s = 10;
+                    int w = getWidth();
+                    int h = getHeight();
+                    g2.setStroke(new BasicStroke(2f));
+                    // corner brackets
+                    g2.drawLine(m, m + s, m, m);
+                    g2.drawLine(m, m, m + s, m);
+                    g2.drawLine(w - m - s, m, w - m, m);
+                    g2.drawLine(w - m, m, w - m, m + s);
+                    g2.drawLine(m, h - m - s, m, h - m);
+                    g2.drawLine(m, h - m, m + s, h - m);
+                    g2.drawLine(w - m - s, h - m, w - m, h - m);
+                    g2.drawLine(w - m, h - m - s, w - m, h - m);
+                } finally {
+                    g2.dispose();
+                }
+            }
+        };
+        button.setContentAreaFilled(false);
+        button.setBorderPainted(false);
+        button.setFocusPainted(false);
+        button.setOpaque(false);
+        button.setRolloverEnabled(true);
+        button.setFocusable(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setToolTipText("Toggle Fullscreen (F11)");
+        return button;
+    }
+
     private static class GlowImageButton extends JButton {
 
-        private final ImageIcon normalIcon;
-        private final ImageIcon hoverIcon;
+        private ImageIcon normalIcon;
+        private ImageIcon hoverIcon;
         private boolean hovering;
 
         GlowImageButton(ImageIcon normalIcon, ImageIcon hoverIcon) {
@@ -416,6 +478,12 @@ public class MainMenuPanel extends JPanel {
                     repaint();
                 }
             });
+        }
+
+        void setIcons(ImageIcon normal, ImageIcon hover) {
+            this.normalIcon = normal;
+            this.hoverIcon = hover;
+            setIcon(hovering && hover != null ? hover : normal);
         }
 
         @Override

@@ -6,6 +6,7 @@ import java.awt.Font;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -87,6 +88,29 @@ public class SettingsDialog extends JDialog {
         hintText.setFont(new Font("SansSerif", Font.ITALIC, 13));
         hint.add(hintText);
         center.add(hint);
+
+        JCheckBox fullscreenToggle = new JCheckBox("Fullscreen (F11)");
+        fullscreenToggle.setOpaque(false);
+        fullscreenToggle.setForeground(Color.WHITE);
+        fullscreenToggle.setFont(new Font("SansSerif", Font.BOLD, 13));
+        fullscreenToggle.setFocusPainted(false);
+        fullscreenToggle.setAlignmentX(CENTER_ALIGNMENT);
+        fullscreenToggle.setSelected(game.isFullscreen());
+        fullscreenToggle.addActionListener(e -> {
+            boolean target = !game.isFullscreen();
+            dispose();
+            if (game.isFullscreen() != target) {
+                game.toggleFullscreen();
+            }
+            SettingsDialog reopened = new SettingsDialog(game);
+            reopened.setVisible(true);
+        });
+        JPanel fullscreenRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4));
+        fullscreenRow.setOpaque(false);
+        fullscreenRow.add(fullscreenToggle);
+        fullscreenRow.setMaximumSize(new Dimension(460, 40));
+        center.add(javax.swing.Box.createVerticalStrut(8));
+        center.add(fullscreenRow);
         root.add(center, BorderLayout.CENTER);
 
         JPanel bottom = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 4));
