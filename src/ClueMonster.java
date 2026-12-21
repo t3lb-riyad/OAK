@@ -2,15 +2,21 @@
 public class ClueMonster extends Monstre {
 
     private static final String NAME = "Azure Specter";
+    private static final String TITLE = "LEVEL 07 — Hidden Words";
+    private static final String SUBTITLE = "Predict";
     private static final String HINT =
-            "Stage 7: Only some letters are visible. Guess and type the full English word!";
+            "The monster will give you only a few letters! Use them to figure out the complete word and type your answer before time runs out. Think carefully!";
 
     public ClueMonster() {
         super(7, NAME, 22, HINT);
+        setLevelTitle(TITLE);
+        setLevelSubtitle(SUBTITLE);
     }
 
     public ClueMonster(int displayWidth, int displayHeight) {
         super(7, NAME, 22, HINT, displayWidth, displayHeight);
+        setLevelTitle(TITLE);
+        setLevelSubtitle(SUBTITLE);
     }
 
     @Override

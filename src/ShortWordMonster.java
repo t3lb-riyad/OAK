@@ -2,15 +2,21 @@
 public class ShortWordMonster extends Monstre {
 
     private static final String NAME = "Campus Minotaur";
+    private static final String TITLE = "LEVEL 01 — Word Rush";
+    private static final String SUBTITLE = "Speed Typing";
     private static final String HINT =
-            "Stage 1: Type the short English word accurately before time runs out, then press Enter!";
+            "Your mission is to type the words as fast as you can before the monster catches you!!";
 
     public ShortWordMonster() {
         super(1, NAME, 15, HINT);
+        setLevelTitle(TITLE);
+        setLevelSubtitle(SUBTITLE);
     }
 
     public ShortWordMonster(int displayWidth, int displayHeight) {
         super(1, NAME, 15, HINT, displayWidth, displayHeight);
+        setLevelTitle(TITLE);
+        setLevelSubtitle(SUBTITLE);
     }
 
     @Override

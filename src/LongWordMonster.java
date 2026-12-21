@@ -2,15 +2,21 @@
 public class LongWordMonster extends Monstre {
 
     private static final String NAME = "Frost Golem";
+    private static final String TITLE = "LEVEL 02 — Long Word Rush";
+    private static final String SUBTITLE = "Advanced Typing";
     private static final String HINT =
-            "Stage 2: Longer English words ahead! Stay focused and type fast!";
+            "Your mission is to type the words as fast as you can before the monster catches you! This time, the words are longer.";
 
     public LongWordMonster() {
         super(2, NAME, 18, HINT);
+        setLevelTitle(TITLE);
+        setLevelSubtitle(SUBTITLE);
     }
 
     public LongWordMonster(int displayWidth, int displayHeight) {
         super(2, NAME, 18, HINT, displayWidth, displayHeight);
+        setLevelTitle(TITLE);
+        setLevelSubtitle(SUBTITLE);
     }
 
     @Override

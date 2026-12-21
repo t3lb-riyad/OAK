@@ -9,17 +9,23 @@ public class AnagramMonster extends Monstre {
 
     private static final int MAX_SHUFFLE_ATTEMPTS = 25;
     private static final String NAME = "Jester Chaos";
+    private static final String TITLE = "LEVEL 08 — Letter Chaos";
+    private static final String SUBTITLE = "Rearrange";
     private static final String HINT =
-            "Stage 8: The letters of the word are scrambled! Unscramble and type the real word!";
+            "The monster has scrambled the letters of real words! Rearrange them into the correct order and type the word before time runs out. Can you solve the chaos?";
 
     private final Random random = new Random();
 
     public AnagramMonster() {
         super(8, NAME, 22, HINT);
+        setLevelTitle(TITLE);
+        setLevelSubtitle(SUBTITLE);
     }
 
     public AnagramMonster(int displayWidth, int displayHeight) {
         super(8, NAME, 22, HINT, displayWidth, displayHeight);
+        setLevelTitle(TITLE);
+        setLevelSubtitle(SUBTITLE);
     }
 
     @Override

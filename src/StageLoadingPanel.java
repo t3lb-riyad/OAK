@@ -23,11 +23,17 @@ public class StageLoadingPanel extends ScaledGamePanel {
 
     private static final int LOAD_DURATION_MS = 2200;
     private static final int TICK_MS = 30;
+    private static final int BUBBLE_X = 410;
+    private static final int BUBBLE_Y = 205;
+    private static final int BUBBLE_W = 610;
+    private static final int BUBBLE_MIN_H = 240;
+    private static final int BUBBLE_MAX_BOTTOM = 570;
 
     private final GameWindow game;
     private final Timer loadTimer;
     private final JProgressBar progressBar;
     private final JLabel titleLabel;
+    private final JLabel subtitleLabel;
     private final JLabel readyLabel;
     private final JButton startButton;
     private final JButton backButton;
@@ -55,6 +61,11 @@ public class StageLoadingPanel extends ScaledGamePanel {
         titleLabel.setForeground(new Color(255, 215, 0));
         add(titleLabel);
 
+        subtitleLabel = new JLabel("", javax.swing.SwingConstants.CENTER);
+        subtitleLabel.setForeground(new Color(255, 205, 95));
+        subtitleLabel.setOpaque(false);
+        add(subtitleLabel);
+
         progressBar = new JProgressBar(0, 100);
         progressBar.setForeground(new Color(120, 220, 120));
         progressBar.setBackground(new Color(40, 46, 54));
@@ -77,7 +88,14 @@ public class StageLoadingPanel extends ScaledGamePanel {
     public void prepareStage(Monstre monster) {
         stopTimers();
         this.monster = monster;
-        titleLabel.setText("Stage " + monster.getStageNumber() + " — " + monster.getName());
+        String title = monster.getLevelTitle();
+        if (title == null || title.trim().isEmpty()) {
+            title = "Stage " + monster.getStageNumber() + " — " + monster.getName();
+        }
+        titleLabel.setText(title);
+        String subtitle = monster.getLevelSubtitle();
+        subtitleLabel.setText(subtitle == null ? "" : subtitle);
+        subtitleLabel.setVisible(subtitle != null && !subtitle.isEmpty());
         progress = 0;
         progressBar.setValue(0);
         readyLabel.setVisible(false);
@@ -94,8 +112,12 @@ public class StageLoadingPanel extends ScaledGamePanel {
     protected void onScaleChanged() {
         setScaledBounds(backButton, 24, 20, 100, 38);
         backButton.setFont(scaledFont("SansSerif", Font.BOLD, 14));
-        setScaledBounds(titleLabel, 280, 28, 720, 46);
+        setScaledBounds(titleLabel, 280, 26, 720, 44);
         titleLabel.setFont(scaledFont("SansSerif", Font.BOLD, 28));
+        setScaledBounds(subtitleLabel, 430, 72, 420, 36);
+        subtitleLabel.setFont(scaledFont("SansSerif", Font.BOLD, 16));
+        subtitleLabel.setBorder(BorderFactory.createLineBorder(
+                new Color(255, 205, 95, 170), Math.max(1, sx(1)), true));
         setScaledBounds(progressBar, 340, 606, 600, 26);
         progressBar.setFont(scaledFont("SansSerif", Font.BOLD, 12));
         progressBar.setBorder(BorderFactory.createLineBorder(new Color(255, 215, 0),
@@ -211,13 +233,22 @@ public class StageLoadingPanel extends ScaledGamePanel {
     }
 
     private void drawBubble(Graphics2D g2) {
-        int bx = 410;
-        int by = 220;
-        int bw = 560;
-        int bh = 280;
+        int bx = BUBBLE_X;
+        int by = BUBBLE_Y;
+        int bw = BUBBLE_W;
+        Font hintFont = new Font("SansSerif", Font.PLAIN, 18);
+        g2.setFont(hintFont);
+        FontMetrics fm = g2.getFontMetrics();
+        List<String> lines = wrap(g2, monster.getProfessorHint(), bw - 48);
+        int lineHeight = fm.getHeight() + 6;
+        int neededHeight = 70 + Math.max(0, lines.size() - 1) * lineHeight
+                + fm.getDescent() + 24;
+        int maxHeight = BUBBLE_MAX_BOTTOM - by;
+        int bh = Math.max(BUBBLE_MIN_H, Math.min(maxHeight, neededHeight));
+
         g2.setColor(new Color(255, 255, 255, 242));
         g2.fillRoundRect(bx, by, bw, bh, 26, 26);
-        g2.fillPolygon(new int[] { bx, bx - 26, bx + 4 },
+        g2.fillPolygon(new int[] { bx, bx - 8, bx + 4 },
                 new int[] { by + 80, by + 100, by + 122 }, 3);
         g2.setStroke(new BasicStroke(3f));
         g2.setColor(new Color(255, 215, 0));
@@ -228,20 +259,22 @@ public class StageLoadingPanel extends ScaledGamePanel {
         g2.setColor(new Color(150, 90, 40));
         g2.drawString("Professor's Warning", bx + 24, by + 34);
 
-        g2.setFont(new Font("SansSerif", Font.PLAIN, 18));
+        g2.setFont(hintFont);
         g2.setColor(new Color(36, 40, 46));
-        FontMetrics fm = g2.getFontMetrics();
-        List<String> lines = wrap(g2, monster.getProfessorHint(), bw - 48);
         int y = by + 70;
         for (String line : lines) {
             g2.drawString(line, bx + 24, y);
-            y += fm.getHeight() + 6;
+            y += lineHeight;
         }
     }
 
     private void drawMonsterPreview(Graphics2D g2) {
         BufferedImage preview = game.getAssetManager()
                 .getScaledImageFit(monster.getImageFile(), 160, 160);
+        if (preview == null) {
+            preview = game.getAssetManager()
+                    .getScaledImageFit(monster.getLegacyImageFile(), 160, 160);
+        }
         int x = 1060;
         int y = 380;
         g2.setColor(new Color(12, 16, 22, 220));

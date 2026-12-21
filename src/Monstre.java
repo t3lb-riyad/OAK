@@ -16,8 +16,14 @@ public abstract class Monstre {
     private String backgroundFile;
     private int baseTimeSeconds;
     private String professorHint;
+    private String levelTitle = "";
+    private String levelSubtitle = "";
     private int displayWidth = 260;
     private int displayHeight = 260;
+
+    private String imagePrefix = "monster1";
+    private String projectileFile = "monster1_item.png";
+    private EtatPersonnage state = EtatPersonnage.IDLE;
 
     private final Random random = new Random();
 
@@ -31,7 +37,7 @@ public abstract class Monstre {
         setName(name);
         setBaseTimeSeconds(baseTimeSeconds);
         setProfessorHint(professorHint);
-        this.imageFile = "monster_" + this.stageNumber + ".png";
+        this.imageFile = this.imagePrefix + "_idle_1.png";
         this.backgroundFile = "bg_stage_" + this.stageNumber + ".jpg";
         setDisplayWidth(displayWidth);
         setDisplayHeight(displayHeight);
@@ -47,7 +53,9 @@ public abstract class Monstre {
     /** Changing the stage also refreshes the derived artwork file names. */
     public void setStageNumber(int stageNumber) {
         this.stageNumber = stageNumber;
-        this.imageFile = "monster_" + this.stageNumber + ".png";
+        this.imagePrefix = "monster" + stageNumber;
+        this.projectileFile = this.imagePrefix + "_item.png";
+        this.imageFile = this.imagePrefix + "_idle_1.png";
         this.backgroundFile = "bg_stage_" + this.stageNumber + ".jpg";
     }
 
@@ -65,6 +73,56 @@ public abstract class Monstre {
 
     public void setImageFile(String imageFile) {
         this.imageFile = imageFile == null ? "" : imageFile;
+    }
+
+    public String getImagePrefix() {
+        return imagePrefix;
+    }
+
+    public void setImagePrefix(String imagePrefix) {
+        this.imagePrefix = imagePrefix == null ? "" : imagePrefix;
+    }
+
+    public String getProjectileFile() {
+        return projectileFile;
+    }
+
+    public void setProjectileFile(String projectileFile) {
+        this.projectileFile = projectileFile == null ? "" : projectileFile;
+    }
+
+    public EtatPersonnage getState() {
+        return state;
+    }
+
+    public void setState(EtatPersonnage state) {
+        this.state = state == null ? EtatPersonnage.IDLE : state;
+    }
+
+    public void resetState() {
+        this.state = EtatPersonnage.IDLE;
+    }
+
+    /** Legacy single-sprite filename, kept only as a graceful transition fallback. */
+    public String getLegacyImageFile() {
+        return "monster_" + stageNumber + ".png";
+    }
+
+    /** Resolves the sprite filename for the current state and frame indices. */
+    public String getFrameFilename(int idleFrame, int attackFrame) {
+        switch (this.state) {
+            case ATTACK:
+                return this.imagePrefix + "_attack_"
+                        + (Math.abs(attackFrame % 2) == 0 ? 1 : 2) + ".png";
+            case HURT:
+                return this.imagePrefix + "_hurt.png";
+            case DEFEAT:
+                return this.imagePrefix + "_defeat.png";
+            case IDLE:
+            default:
+                return this.imagePrefix + "_idle_"
+                        + (Math.abs(idleFrame % 2) == 0 ? 1 : 2) + ".png";
+        }
     }
 
     public String getBackgroundFile() {
@@ -89,6 +147,22 @@ public abstract class Monstre {
 
     public void setProfessorHint(String professorHint) {
         this.professorHint = professorHint == null ? "" : professorHint;
+    }
+
+    public String getLevelTitle() {
+        return levelTitle;
+    }
+
+    public void setLevelTitle(String levelTitle) {
+        this.levelTitle = levelTitle == null ? "" : levelTitle;
+    }
+
+    public String getLevelSubtitle() {
+        return levelSubtitle;
+    }
+
+    public void setLevelSubtitle(String levelSubtitle) {
+        this.levelSubtitle = levelSubtitle == null ? "" : levelSubtitle;
     }
 
     public int getDisplayWidth() {

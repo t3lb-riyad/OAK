@@ -81,6 +81,7 @@ public class BattlePanel extends ScaledGamePanel {
     private final Random random = new Random();
     private final Timer tickTimer;
     private final Map<BufferedImage, Integer> footPaddingCache = new WeakHashMap<>();
+    private final Map<BufferedImage, BufferedImage> hurtTintCache = new WeakHashMap<>();
 
     private Personnage hero;
     private Monstre monster;
@@ -116,6 +117,10 @@ public class BattlePanel extends ScaledGamePanel {
     private int idleElapsed = 0;
     private int idleFrame = 0;
     private int attackFrame = 0;
+    private int monsterIdleElapsed = 0;
+    private int monsterIdleFrame = 0;
+    private int monsterAttackFrame = 0;
+    private boolean monsterProjectileLaunched = false;
     private boolean impactApplied = false;
 
     private Overlay overlay = Overlay.NONE;
@@ -183,6 +188,11 @@ public class BattlePanel extends ScaledGamePanel {
         if (monster instanceof BossMonster) {
             ((BossMonster) monster).resetBoss();
         }
+        monster.resetState();
+        monsterIdleElapsed = 0;
+        monsterIdleFrame = 0;
+        monsterAttackFrame = 0;
+        monsterProjectileLaunched = false;
 
         challengePool = new ArrayList<>(gameWindow.getDataManager()
                 .getRandomChallenges(stageNumber, 30));
@@ -208,7 +218,12 @@ public class BattlePanel extends ScaledGamePanel {
         updatePowerButtons();
         projectiles.clear();
         heroAttackImage = gameWindow.getAssetManager().getScaledImageFit(hero.getWeaponFile(), 64, 64);
-        monsterProjectileImage = gameWindow.getAssetManager().getScaledImageFit("monster_projectile.png", 64, 64);
+        monsterProjectileImage = gameWindow.getAssetManager()
+                .getScaledImageFit(monster.getProjectileFile(), 64, 64);
+        if (monsterProjectileImage == null) {
+            monsterProjectileImage = gameWindow.getAssetManager()
+                    .getScaledImageFit("monster_projectile.png", 64, 64);
+        }
 
         combatPhase = "IDLE";
         phaseElapsed = 0;
@@ -251,6 +266,13 @@ public class BattlePanel extends ScaledGamePanel {
         animationLocked = false;
         combatPhase = "IDLE";
         hero.setState(EtatPersonnage.IDLE);
+        if (monster != null) {
+            monster.resetState();
+            monsterIdleElapsed = 0;
+            monsterIdleFrame = 0;
+            monsterAttackFrame = 0;
+            monsterProjectileLaunched = false;
+        }
         alertText = "";
         inputPane.setText("");
         recolorInput();
@@ -719,15 +741,22 @@ public class BattlePanel extends ScaledGamePanel {
         gameWindow.getSoundManager().playSfx("sfx_damage.wav");
         roundActive = false;
         animationLocked = true;
-        // The monster has no persistent state field; combatPhase tracks its attack.
         combatPhase = "MONSTER_ATTACK";
+        if (monster != null) {
+            monster.setState(EtatPersonnage.ATTACK);
+        }
+        monsterAttackFrame = 0;
+        monsterProjectileLaunched = false;
         phaseElapsed = 0;
         impactApplied = false;
-        projectiles.add(new Projectile(false, MONSTER_CENTER_X - 80, GROUND_Y - 150, -36));
+        // The projectile is launched when the wind-up frame switches to attack_2.
     }
 
     private void beginMonsterDefeat() {
         combatPhase = "MONSTER_DEFEAT";
+        if (monster != null) {
+            monster.setState(EtatPersonnage.DEFEAT);
+        }
         phaseElapsed = 0;
     }
 
@@ -886,12 +915,18 @@ public class BattlePanel extends ScaledGamePanel {
     }
 
     private void advanceCombat() {
+        syncMonsterState();
         if ("IDLE".equals(combatPhase)) {
             idleElapsed += TICK_MS;
             boolean attacking = hero.getState() == EtatPersonnage.ATTACK;
             if (idleElapsed >= 300 && !attacking) {
                 idleFrame ^= 1;
                 idleElapsed = 0;
+            }
+            monsterIdleElapsed += TICK_MS;
+            if (monsterIdleElapsed >= 300) {
+                monsterIdleFrame ^= 1;
+                monsterIdleElapsed = 0;
             }
             return;
         }
@@ -904,7 +939,7 @@ public class BattlePanel extends ScaledGamePanel {
                 phaseElapsed = 0;
             }
         } else if ("MONSTER_HURT".equals(combatPhase)) {
-            if (phaseElapsed >= 400) {
+            if (phaseElapsed >= 460) {
                 wins++;
                 if (wins >= requiredWins) {
                     beginMonsterDefeat();
@@ -916,10 +951,16 @@ public class BattlePanel extends ScaledGamePanel {
                 }
             }
         } else if ("MONSTER_ATTACK".equals(combatPhase)) {
+            monsterAttackFrame = phaseElapsed < 180 ? 0 : 1;
+            if (!monsterProjectileLaunched && phaseElapsed >= 180) {
+                monsterProjectileLaunched = true;
+                projectiles.add(new Projectile(false, MONSTER_CENTER_X - 80, GROUND_Y - 150, -36));
+            }
             if (!impactApplied && (projectileArrived(false) || phaseElapsed >= 500)) {
                 impactApplied = true;
                 hero.setState(EtatPersonnage.HURT);
                 hero.takeDamage(1);
+                monster.setState(EtatPersonnage.IDLE);
                 combatPhase = "HERO_HURT";
                 phaseElapsed = 0;
             }
@@ -942,7 +983,7 @@ public class BattlePanel extends ScaledGamePanel {
                 showOverlay(Overlay.GAME_OVER);
             }
         } else if ("MONSTER_DEFEAT".equals(combatPhase)) {
-            if (phaseElapsed >= 700) {
+            if (phaseElapsed >= 750) {
                 stageEnded = true;
                 if (stageNumber >= 10) {
                     if (!scoreSaved) {
@@ -961,6 +1002,24 @@ public class BattlePanel extends ScaledGamePanel {
                 }
             }
         }
+    }
+
+    /** Keeps the monster's EtatPersonnage aligned with the combat phase. */
+    private void syncMonsterState() {
+        if (monster == null) {
+            return;
+        }
+        EtatPersonnage target;
+        if ("MONSTER_ATTACK".equals(combatPhase)) {
+            target = EtatPersonnage.ATTACK;
+        } else if ("MONSTER_HURT".equals(combatPhase)) {
+            target = EtatPersonnage.HURT;
+        } else if ("MONSTER_DEFEAT".equals(combatPhase)) {
+            target = EtatPersonnage.DEFEAT;
+        } else {
+            target = EtatPersonnage.IDLE;
+        }
+        monster.setState(target);
     }
 
     private boolean projectileArrived(boolean fromHero) {
@@ -1165,32 +1224,74 @@ public class BattlePanel extends ScaledGamePanel {
             drawFallbackFighter(g2, HERO_CENTER_X + heroShake, new Color(120, 190, 240));
         }
 
-        String monsterState = "MONSTER_HURT".equals(combatPhase) ? "HURT"
-                : "MONSTER_DEFEAT".equals(combatPhase) ? "DEFEAT" : "IDLE";
-        BufferedImage monsterImage = gameWindow.getAssetManager()
-                .getScaledImageFit(monster.getImageFile(),
-                        monster.getDisplayWidth(), monster.getDisplayHeight());
-        int monsterShake = "MONSTER_HURT".equals(combatPhase)
-                ? (int) (Math.sin(phaseElapsed * 0.15) * 8) : 0;
+        // Real per-monster frame animation. No vertical float: feet stay anchored to GROUND_Y.
+        BufferedImage monsterImage = loadMonsterSprite(monster, monsterIdleFrame, monsterAttackFrame);
+        int monsterShake = 0;
         float monsterAlpha = 1f;
-        float monsterShadow = 1f;
-        float shadowScale = 1f;
-        if ("MONSTER_DEFEAT".equals(combatPhase)) {
-            float progress = Math.min(1f, phaseElapsed / 700f);
-            monsterAlpha = Math.max(0f, 1f - progress);
-            monsterShadow = monsterAlpha;
-            shadowScale = Math.max(0.35f, 1f - progress * 0.5f);
+        if ("MONSTER_HURT".equals(combatPhase)) {
+            float decay = Math.max(0f, 1f - phaseElapsed / 460f);
+            monsterShake = (int) (Math.sin(phaseElapsed * 0.15) * 8) + (int) (6 * decay);
+        } else if ("MONSTER_ATTACK".equals(combatPhase)) {
+            monsterShake = phaseElapsed < 180 ? 0 : -Math.min(12, (phaseElapsed - 180) / 30);
+        } else if ("MONSTER_DEFEAT".equals(combatPhase) && phaseElapsed > 500) {
+            float fade = Math.min(1f, (phaseElapsed - 500) / 250f);
+            monsterAlpha = Math.max(0.45f, 1f - fade * 0.55f);
         }
         drawGroundedFighter(g2, monsterImage, MONSTER_CENTER_X + monsterShake,
-                monsterAlpha, monsterShadow, shadowScale);
+                monsterAlpha, 1f, 1f);
         if (monsterImage == null) {
             drawFallbackFighter(g2, MONSTER_CENTER_X + monsterShake, new Color(220, 110, 100));
         }
-        if ("MONSTER_HURT".equals(combatPhase)) {
-            g2.setColor(new Color(255, 40, 40, 70));
-            g2.fillOval(MONSTER_CENTER_X - 130, GROUND_Y - monster.getDisplayHeight(),
-                    260, monster.getDisplayHeight());
+        if ("MONSTER_HURT".equals(combatPhase) && monsterImage != null) {
+            float flash = 0.6f * Math.max(0f, 1f - phaseElapsed / 300f);
+            if (flash > 0f) {
+                BufferedImage tinted = getHurtTint(monsterImage);
+                int drawY = GROUND_Y - monsterImage.getHeight() + 1
+                        + visibleBottomPadding(monsterImage);
+                g2.setComposite(java.awt.AlphaComposite.getInstance(
+                        java.awt.AlphaComposite.SRC_OVER, flash));
+                g2.drawImage(tinted, MONSTER_CENTER_X + monsterShake - tinted.getWidth() / 2,
+                        drawY, null);
+                g2.setComposite(java.awt.AlphaComposite.getInstance(
+                        java.awt.AlphaComposite.SRC_OVER, 1f));
+            }
         }
+    }
+
+    /** Resolves the current monster frame with a graceful per-frame legacy fallback. */
+    private BufferedImage loadMonsterSprite(Monstre m, int idleFrameValue, int attackFrameValue) {
+        if (m == null) {
+            return null;
+        }
+        BufferedImage image = gameWindow.getAssetManager().getScaledImageFit(
+                m.getFrameFilename(idleFrameValue, attackFrameValue),
+                m.getDisplayWidth(), m.getDisplayHeight());
+        if (image == null) {
+            image = gameWindow.getAssetManager().getScaledImageFit(
+                    m.getLegacyImageFile(), m.getDisplayWidth(), m.getDisplayHeight());
+        }
+        return image;
+    }
+
+    /** Red flash clipped to the sprite alpha channel; transparent corners stay transparent. */
+    private BufferedImage getHurtTint(BufferedImage source) {
+        BufferedImage cached = hurtTintCache.get(source);
+        if (cached != null) {
+            return cached;
+        }
+        BufferedImage tinted = new BufferedImage(source.getWidth(), source.getHeight(),
+                BufferedImage.TYPE_INT_ARGB);
+        Graphics2D tg = tinted.createGraphics();
+        try {
+            tg.setColor(new Color(255, 55, 70));
+            tg.fillRect(0, 0, tinted.getWidth(), tinted.getHeight());
+            tg.setComposite(java.awt.AlphaComposite.DstIn);
+            tg.drawImage(source, 0, 0, null);
+        } finally {
+            tg.dispose();
+        }
+        hurtTintCache.put(source, tinted);
+        return tinted;
     }
 
     private void drawGroundedFighter(Graphics2D g2, BufferedImage image, int centerX,
@@ -1258,16 +1359,29 @@ public class BattlePanel extends ScaledGamePanel {
                 projectileGraphics.translate(projectile.x, projectile.y);
                 projectileGraphics.rotate(projectile.spin);
                 if (image != null) {
-                    projectileGraphics.drawImage(image, -32, -32, null);
+                    projectileGraphics.drawImage(image, -image.getWidth() / 2,
+                            -image.getHeight() / 2, null);
                 } else {
-                    projectileGraphics.setColor(projectile.fromHero
-                            ? new Color(180, 90, 60) : new Color(255, 120, 40));
-                    projectileGraphics.fillOval(-24, -24, 48, 48);
+                    drawGlowProjectile(projectileGraphics, projectile.fromHero);
                 }
             } finally {
                 projectileGraphics.dispose();
             }
         }
+    }
+
+    /** Crisp glowing fireball vector fallback when no projectile image is available. */
+    private void drawGlowProjectile(Graphics2D g2, boolean fromHero) {
+        int radius = 24;
+        Color core = fromHero ? new Color(255, 235, 170) : new Color(255, 225, 140);
+        Color mid = fromHero ? new Color(235, 150, 70) : new Color(255, 120, 40);
+        Color edge = fromHero ? new Color(150, 60, 30, 0) : new Color(120, 20, 20, 0);
+        g2.setPaint(new java.awt.RadialGradientPaint(0f, 0f, radius,
+                new float[] { 0f, 0.5f, 1f }, new Color[] { core, mid, edge }));
+        g2.fillOval(-radius, -radius, radius * 2, radius * 2);
+        g2.setPaint(null);
+        g2.setColor(new Color(255, 255, 255, 190));
+        g2.fillOval(-radius / 3, -radius / 3, radius / 2, radius / 2);
     }
 
     private void drawHud(Graphics2D g2) {

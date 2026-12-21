@@ -29,10 +29,13 @@ public class CutscenePanel extends ScaledGamePanel {
     private static final int START_X = CONTINUE_X - 170;
 
     private static final String[][] LINES = {
-        { "Professor", "Students, monsters have invaded our university! We must unite to save it." },
-        { "Riyad", "Then let's fight through them together. I'll strike first!" },
-        { "Riham", "I'll keep our team going. Just point me at the challenge!" },
-        { "Meriem", "And I'll make sure we reach the final stage. OAK stands united!" }
+        { "Professor", "Thank you all for coming. I called you here because our university is in danger!" },
+        { "Riyad", "What's happening, Professor?" },
+        { "Professor", "Monsters have invaded the university, and I need your help to stop them!" },
+        { "Riham", "So, you gathered us to save the university?" },
+        { "Professor", "Exactly! You're our only hope." },
+        { "Meriem", "Then let's get to work!" },
+        { "Professor", "Good luck, heroes. The university is counting on you!" }
     };
 
     private final GameWindow game;
@@ -165,19 +168,19 @@ public class CutscenePanel extends ScaledGamePanel {
     }
 
     private void drawCast(Graphics2D g2) {
-        drawGroundedCharacter(g2, "char_riyad.png", 90, 190, 215, 1);
-        drawGroundedCharacter(g2, "char_riham.png", 300, 190, 215, 2);
-        drawGroundedCharacter(g2, "char_meriem.png", 510, 190, 215, 3);
-        drawGroundedCharacter(g2, "char_professor.png", 915, 230, 250, 0);
+        drawGroundedCharacter(g2, "char_riyad.png", 90, 190, 215, "Riyad");
+        drawGroundedCharacter(g2, "char_riham.png", 300, 190, 215, "Riham");
+        drawGroundedCharacter(g2, "char_meriem.png", 510, 190, 215, "Meriem");
+        drawGroundedCharacter(g2, "char_professor.png", 915, 230, 250, "Professor");
     }
 
     private void drawGroundedCharacter(Graphics2D g2, String file, int boxX, int boxW, int boxH,
-                                       int speakerIndex) {
+                                       String speaker) {
         BufferedImage image = game.getAssetManager().getScaledImageFit(file, boxW, boxH);
         int centerX = boxX + boxW / 2;
         drawContactShadow(g2, centerX, image == null ? boxW : image.getWidth());
 
-        float alpha = speakerIndex == lineIndex ? 1.0f : 0.82f;
+        float alpha = speaker.equals(LINES[lineIndex][0]) ? 1.0f : 0.82f;
         g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
         if (image != null) {
             int drawY = GROUND_Y - image.getHeight() + 1 + visibleBottomPadding(image);

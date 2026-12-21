@@ -12,6 +12,13 @@ public class BossMonster extends Monstre {
     public static final String CLUE_MODE = "CLUE + MEMORY + SABOTAGE";
     public static final String ANAGRAM_MODE = "ANAGRAM + MEMORY + SABOTAGE";
 
+    private static final String TITLE = "LEVEL 10 — The Ultimate Challenge";
+    private static final String SUBTITLE = "Final battle";
+    private static final String HINT =
+            "This is it! The strongest monster combines every trick you've faced so far. "
+                    + "Missing letters, changing words, scrambled letters, and incredibly long challenges await. "
+                    + "Use everything you've learned and prepare for the ultimate battle!";
+
     private final ClueMonster clueHelper = new ClueMonster();
     private final AnagramMonster anagramHelper = new AnagramMonster();
 
@@ -19,10 +26,9 @@ public class BossMonster extends Monstre {
     private String currentModeLabel = CLUE_MODE;
 
     public BossMonster() {
-        super(10, "OAK Overlord", 30,
-                "Final Stage: The Boss combines sabotage, memory hiding, missing clues, "
-                        + "and scrambled letters on long words! Good luck!",
-                300, 300);
+        super(10, "OAK Overlord", 30, HINT, 300, 300);
+        setLevelTitle(TITLE);
+        setLevelSubtitle(SUBTITLE);
     }
 
     @Override
