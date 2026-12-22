@@ -115,7 +115,10 @@ public class MainMenuPanel extends ScaledGamePanel {
         if (!nameField.getText().trim().isEmpty()) {
             nameField.setText(gestion.getPlayerName());
         }
-        statsLabel.setText("Stage " + gestion.getUnlockedStage() + "/10 | Score: " + gestion.getTotalScore());
+        String stats = "Stage " + gestion.getUnlockedStage() + "/10 | Score: " + gestion.getTotalScore();
+        int available = Math.max(20, statsLabel.getWidth() - sx(6));
+        statsLabel.setText(clampText(
+                statsLabel.getFontMetrics(statsLabel.getFont()), stats, available));
     }
 
     private void advanceAnimation() {
@@ -147,6 +150,7 @@ public class MainMenuPanel extends ScaledGamePanel {
         fullscreenButton.setFont(scaledFont("SansSerif", Font.BOLD, 18));
         fullscreenButton.setToolTipText("Toggle Fullscreen (F11)");
         updateButtonIcons();
+        refreshStats();
     }
 
     private void updateButtonIcons() {
@@ -295,7 +299,7 @@ public class MainMenuPanel extends ScaledGamePanel {
     private void drawHeroes(Graphics2D g2) {
         int[] centers = { 200, 420, 640 };
         String[] files = { "char_riyad.png", "char_riham.png", "char_meriem.png" };
-        int offset = (int) Math.round((1f - reveal) * 80);
+        int offset = Math.round((1f - reveal) * 80);
         float alpha = Math.max(0.05f, reveal);
         for (int i = 0; i < files.length; i++) {
             drawGroundedCharacter(g2, files[i], centers[i] - offset, 180, 220, alpha);

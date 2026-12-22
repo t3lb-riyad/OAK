@@ -24,6 +24,7 @@ public abstract class Monstre {
     private String imagePrefix = "monster1";
     private String projectileFile = "monster1_item.png";
     private EtatPersonnage state = EtatPersonnage.IDLE;
+    private boolean flipHorizontal = false;
 
     private final Random random = new Random();
 
@@ -97,6 +98,14 @@ public abstract class Monstre {
 
     public void setState(EtatPersonnage state) {
         this.state = state == null ? EtatPersonnage.IDLE : state;
+    }
+
+    public boolean isFlipHorizontal() {
+        return flipHorizontal;
+    }
+
+    public void setFlipHorizontal(boolean flipHorizontal) {
+        this.flipHorizontal = flipHorizontal;
     }
 
     public void resetState() {
@@ -206,7 +215,7 @@ public abstract class Monstre {
     }
 
     public double getSabotageTriggerRatio() {
-        return 0.70;
+        return 0.60;
     }
 
     /** Masks a portion of the non-whitespace characters, keeping spaces visible. */

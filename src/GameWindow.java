@@ -5,6 +5,8 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
 import javax.swing.InputMap;
@@ -59,6 +61,12 @@ public class GameWindow extends JFrame {
     public GameWindow() {
         super("OAK");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                stopAnimatedTimers();
+            }
+        });
         setResizable(false);
 
         viewport.setBackground(Color.BLACK);
@@ -85,7 +93,9 @@ public class GameWindow extends JFrame {
         pack();
         setLocationRelativeTo(null);
 
-        soundManager.playMusic("bg_music.wav");
+        soundManager.setMusicVolume(gestionJeu.getMusicVolume());
+        soundManager.setSfxVolume(gestionJeu.getSfxVolume());
+        soundManager.playMusic("theme_song.wav");
         showCutscene();
     }
 
@@ -97,18 +107,27 @@ public class GameWindow extends JFrame {
 
     public void showMenu() {
         stopAnimatedTimers();
+        soundManager.stopSfx("winning.wav");
+        soundManager.stopSfx("game_over_pl.wav");
+        soundManager.resumeMusic();
         mainMenuPanel.onShow();
         showCard(mainMenuPanel);
     }
 
     public void showCharacterSelect() {
         stopAnimatedTimers();
+        soundManager.stopSfx("winning.wav");
+        soundManager.stopSfx("game_over_pl.wav");
+        soundManager.resumeMusic();
         characterSelectPanel.onShow();
         showCard(characterSelectPanel);
     }
 
     public void showMap() {
         stopAnimatedTimers();
+        soundManager.stopSfx("winning.wav");
+        soundManager.stopSfx("game_over_pl.wav");
+        soundManager.resumeMusic();
         mapPanel.refresh();
         showCard(mapPanel);
     }
@@ -118,6 +137,8 @@ public class GameWindow extends JFrame {
             return;
         }
         stopAnimatedTimers();
+        soundManager.stopSfx("game_over_pl.wav");
+        soundManager.resumeMusic();
         currentStage = stage;
         Monstre monster = MonsterFactory.createMonster(stage);
         stageLoadingPanel.prepareStage(monster);
@@ -129,6 +150,8 @@ public class GameWindow extends JFrame {
             return;
         }
         stopAnimatedTimers();
+        soundManager.stopSfx("game_over_pl.wav");
+        soundManager.resumeMusic();
         currentStage = stage;
         battlePanel.startStage(stage);
         showCard(battlePanel);
@@ -136,6 +159,9 @@ public class GameWindow extends JFrame {
 
     public void showVictory() {
         stopAnimatedTimers();
+        soundManager.stopSfx("game_over_pl.wav");
+        soundManager.stopAllSfx();
+        soundManager.pauseMusic();
         victoryPanel.onShow();
         showCard(victoryPanel);
     }
@@ -176,6 +202,9 @@ public class GameWindow extends JFrame {
         showCard(panelBefore);
         viewport.revalidate();
         viewport.repaint();
+        if (activePanel == battlePanel) {
+            battlePanel.onFullscreenToggled();
+        }
         restoreFocusForActivePanel();
     }
 
@@ -285,11 +314,15 @@ public class GameWindow extends JFrame {
     }
 
     private void restoreFocusForActivePanel() {
+        ScaledGamePanel requested = activePanel;
         SwingUtilities.invokeLater(() -> {
-            if (activePanel == battlePanel) {
+            if (activePanel != requested || requested == null) {
+                return;
+            }
+            if (requested == battlePanel) {
                 battlePanel.requestTypingFocus();
-            } else if (activePanel != null) {
-                activePanel.requestFocusInWindow();
+            } else {
+                requested.requestFocusInWindow();
             }
         });
     }

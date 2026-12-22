@@ -8,7 +8,7 @@ if(health == 0)
 private String name;
 void attack(){}
 import java.util.Scanner;
-System.out.println("ٌRTB");
+System.out.println("RTB");
 double speed = 1.5;
 if(lives > 0) respawn();
 String playerName = "RHM";

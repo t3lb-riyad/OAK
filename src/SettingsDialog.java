@@ -1,8 +1,15 @@
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -15,19 +22,20 @@ import javax.swing.JSlider;
 import javax.swing.JTable;
 import javax.swing.SwingConstants;
 import javax.swing.table.DefaultTableModel;
-import java.util.List;
 
-/** Modal settings window: live volume sliders, hint, credits and leaderboard. */
+/** Modal settings window: live volume sliders, difficulty, hint, credits and leaderboard. */
 public class SettingsDialog extends JDialog {
 
     private final GameWindow game;
     private final JLabel musicLabel;
     private final JLabel sfxLabel;
+    private JLabel difficultyCaption;
+    private DifficultyButton[] difficultyButtons;
 
     public SettingsDialog(GameWindow owner) {
         super(owner, "OAK Settings", true);
         this.game = owner;
-        setSize(520, 440);
+        setSize(520, 540);
         setResizable(false);
         setLocationRelativeTo(owner);
 
@@ -57,26 +65,44 @@ public class SettingsDialog extends JDialog {
         JSlider music = new JSlider(0, 100,
                 Math.round(game.getSoundManager().getMusicVolume() * 100f));
         music.setBackground(new Color(28, 34, 42));
-        musicLabel = new JLabel(music.getValue() + "%");
+        musicLabel = new JLabel(formatVolumeLabel(music.getValue()));
         musicLabel.setForeground(Color.WHITE);
         music.addChangeListener(e -> {
             int value = music.getValue();
-            game.getSoundManager().setMusicVolume(value / 100f);
-            musicLabel.setText(value + "%");
+            float volume = value / 100f;
+            game.getSoundManager().setMusicVolume(volume);
+            game.getGestionJeu().setMusicVolume(volume);
+            musicLabel.setText(formatVolumeLabel(value));
         });
         center.add(createSliderRow("Music Volume", music, musicLabel));
 
         JSlider sfx = new JSlider(0, 100,
                 Math.round(game.getSoundManager().getSfxVolume() * 100f));
         sfx.setBackground(new Color(28, 34, 42));
-        sfxLabel = new JLabel(sfx.getValue() + "%");
+        sfxLabel = new JLabel(formatVolumeLabel(sfx.getValue()));
         sfxLabel.setForeground(Color.WHITE);
         sfx.addChangeListener(e -> {
             int value = sfx.getValue();
-            game.getSoundManager().setSfxVolume(value / 100f);
-            sfxLabel.setText(value + "%");
+            float volume = value / 100f;
+            game.getSoundManager().setSfxVolume(volume);
+            game.getGestionJeu().setSfxVolume(volume);
+            sfxLabel.setText(formatVolumeLabel(value));
         });
-        center.add(createSliderRow("SFX Volume", sfx, sfxLabel));
+        JPanel sfxRow = createSliderRow("SFX Volume", sfx, sfxLabel);
+        center.add(sfxRow);
+        JButton testSfx = new JButton("Test SFX");
+        testSfx.setFocusPainted(false);
+        testSfx.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        testSfx.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        testSfx.addActionListener(e -> game.getSoundManager().playSfx("right_answer.wav"));
+        JPanel testRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        testRow.setOpaque(false);
+        testRow.setMaximumSize(new Dimension(460, 28));
+        testRow.add(testSfx);
+        center.add(testRow);
+        center.add(javax.swing.Box.createVerticalStrut(6));
+        center.add(createDifficultySection());
+        center.add(javax.swing.Box.createVerticalStrut(8));
 
         JPanel hint = new JPanel();
         hint.setBackground(new Color(48, 56, 66));
@@ -113,8 +139,13 @@ public class SettingsDialog extends JDialog {
         center.add(fullscreenRow);
         root.add(center, BorderLayout.CENTER);
 
+        JPanel bottomSection = new JPanel();
+        bottomSection.setOpaque(false);
+        bottomSection.setLayout(new BoxLayout(bottomSection, BoxLayout.Y_AXIS));
+
         JPanel bottom = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 4));
         bottom.setOpaque(false);
+        bottom.setAlignmentX(CENTER_ALIGNMENT);
         JButton leaderboard = new JButton("Leaderboard");
         leaderboard.setFocusPainted(false);
         leaderboard.addActionListener(e -> openLeaderboard());
@@ -123,16 +154,84 @@ public class SettingsDialog extends JDialog {
         close.addActionListener(e -> dispose());
         bottom.add(leaderboard);
         bottom.add(close);
-        root.add(bottom, BorderLayout.SOUTH);
+        bottomSection.add(bottom);
+        bottomSection.add(javax.swing.Box.createVerticalStrut(2));
 
         JLabel copyright = new JLabel(
                 "© 2026 OAK — Mallek Mohammed Riyad, Krim Riham & Hadjij Meriem",
                 SwingConstants.CENTER);
         copyright.setFont(new Font("SansSerif", Font.PLAIN, 10));
         copyright.setForeground(new Color(170, 178, 188));
-        root.add(copyright, BorderLayout.PAGE_END);
+        copyright.setAlignmentX(CENTER_ALIGNMENT);
+        bottomSection.add(copyright);
+        root.add(bottomSection, BorderLayout.SOUTH);
 
         setContentPane(root);
+        refreshDifficultyButtons();
+    }
+
+    private JPanel createDifficultySection() {
+        JPanel section = new JPanel();
+        section.setOpaque(false);
+        section.setLayout(new BoxLayout(section, BoxLayout.Y_AXIS));
+        section.setAlignmentX(CENTER_ALIGNMENT);
+        section.setMaximumSize(new Dimension(460, 86));
+
+        JLabel label = new JLabel("Difficulty");
+        label.setForeground(Color.WHITE);
+        label.setFont(new Font("SansSerif", Font.BOLD, 14));
+        label.setAlignmentX(LEFT_ALIGNMENT);
+        section.add(label);
+        section.add(javax.swing.Box.createVerticalStrut(5));
+
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
+        row.setOpaque(false);
+        row.setMaximumSize(new Dimension(460, 38));
+        difficultyButtons = new DifficultyButton[] {
+            new DifficultyButton(Difficulty.EASY),
+            new DifficultyButton(Difficulty.NORMAL),
+            new DifficultyButton(Difficulty.HARD)
+        };
+        for (DifficultyButton button : difficultyButtons) {
+            button.setToolTipText(captionFor(button.getDifficulty()));
+            button.addActionListener(e -> {
+                game.getGestionJeu().setDifficulty(button.getDifficulty());
+                refreshDifficultyButtons();
+            });
+            row.add(button);
+        }
+        section.add(row);
+        section.add(javax.swing.Box.createVerticalStrut(2));
+
+        difficultyCaption = new JLabel("", SwingConstants.CENTER);
+        difficultyCaption.setForeground(new Color(240, 230, 180));
+        difficultyCaption.setFont(new Font("SansSerif", Font.ITALIC, 12));
+        difficultyCaption.setAlignmentX(CENTER_ALIGNMENT);
+        section.add(difficultyCaption);
+        return section;
+    }
+
+    private void refreshDifficultyButtons() {
+        Difficulty selected = game.getGestionJeu().getDifficulty();
+        if (selected == null) {
+            selected = Difficulty.EASY;
+        }
+        for (DifficultyButton button : difficultyButtons) {
+            button.setActive(button.getDifficulty() == selected);
+        }
+        difficultyCaption.setText(captionFor(selected));
+    }
+
+    private static String captionFor(Difficulty difficulty) {
+        switch (difficulty) {
+            case NORMAL:
+                return "Normal: -5 seconds less than Easy";
+            case HARD:
+                return "Hard: -12 seconds less than Easy";
+            case EASY:
+            default:
+                return "Easy: Standard time per word";
+        }
     }
 
     private JPanel createSliderRow(String label, JSlider slider, JLabel percentage) {
@@ -141,11 +240,19 @@ public class SettingsDialog extends JDialog {
         JLabel name = new JLabel(label);
         name.setForeground(Color.WHITE);
         percentage.setHorizontalAlignment(SwingConstants.RIGHT);
+        percentage.setPreferredSize(new Dimension(72, 20));
         row.add(name, BorderLayout.WEST);
         row.add(slider, BorderLayout.CENTER);
         row.add(percentage, BorderLayout.EAST);
         row.setMaximumSize(new Dimension(460, 60));
         return row;
+    }
+
+    private static String formatVolumeLabel(int value) {
+        if (value <= 0) {
+            return "0% (Muted)";
+        }
+        return value + "%";
     }
 
     private void openLeaderboard() {
@@ -188,5 +295,90 @@ public class SettingsDialog extends JDialog {
 
         dialog.setContentPane(root);
         dialog.setVisible(true);
+    }
+
+    /** Custom-styled difficulty toggle: no default Swing radio/button chrome. */
+    private static final class DifficultyButton extends JButton {
+
+        private final Difficulty difficulty;
+        private boolean active;
+
+        DifficultyButton(Difficulty difficulty) {
+            super(difficulty.getLabel());
+            this.difficulty = difficulty;
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setOpaque(false);
+            setFocusable(false);
+            setRolloverEnabled(true);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setFont(new Font("SansSerif", Font.BOLD, 13));
+            setPreferredSize(new Dimension(116, 36));
+            setMinimumSize(new Dimension(116, 36));
+            setMaximumSize(new Dimension(116, 36));
+        }
+
+        Difficulty getDifficulty() {
+            return difficulty;
+        }
+
+        void setActive(boolean active) {
+            this.active = active;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                        RenderingHints.VALUE_ANTIALIAS_ON);
+                Color fill = active ? activeFill(difficulty) : new Color(42, 50, 60);
+                if (!active && getModel().isRollover()) {
+                    fill = new Color(58, 68, 80);
+                }
+                Color border = active ? activeBorder(difficulty) : new Color(110, 120, 132);
+                int w = getWidth();
+                int h = getHeight();
+                g2.setColor(fill);
+                g2.fillRoundRect(1, 1, w - 2, h - 2, 10, 10);
+                g2.setColor(border);
+                g2.setStroke(new BasicStroke(active ? 2f : 1f));
+                g2.drawRoundRect(1, 1, w - 2, h - 2, 10, 10);
+                g2.setStroke(new BasicStroke(1f));
+                g2.setFont(getFont());
+                FontMetrics fm = g2.getFontMetrics();
+                g2.setColor(active ? Color.WHITE : new Color(220, 225, 232));
+                g2.drawString(getText(), (w - fm.stringWidth(getText())) / 2,
+                        (h - fm.getHeight()) / 2 + fm.getAscent());
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        private static Color activeFill(Difficulty difficulty) {
+            switch (difficulty) {
+                case NORMAL:
+                    return new Color(104, 80, 28);
+                case HARD:
+                    return new Color(112, 42, 48);
+                case EASY:
+                default:
+                    return new Color(46, 92, 66);
+            }
+        }
+
+        private static Color activeBorder(Difficulty difficulty) {
+            switch (difficulty) {
+                case NORMAL:
+                    return new Color(255, 215, 0);
+                case HARD:
+                    return new Color(255, 90, 90);
+                case EASY:
+                default:
+                    return new Color(110, 220, 150);
+            }
+        }
     }
 }

@@ -11,12 +11,14 @@ public class MemoryHideMonster extends Monstre {
         super(6, NAME, 20, HINT);
         setLevelTitle(TITLE);
         setLevelSubtitle(SUBTITLE);
+        setFlipHorizontal(true);
     }
 
     public MemoryHideMonster(int displayWidth, int displayHeight) {
         super(6, NAME, 20, HINT, displayWidth, displayHeight);
         setLevelTitle(TITLE);
         setLevelSubtitle(SUBTITLE);
+        setFlipHorizontal(true);
     }
 
     @Override

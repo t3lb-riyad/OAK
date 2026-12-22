@@ -261,19 +261,29 @@ public class StageLoadingPanel extends ScaledGamePanel {
 
         g2.setFont(hintFont);
         g2.setColor(new Color(36, 40, 46));
+        int maxLines = Math.max(1, (int) Math.floor(
+                (bh - 70 - fm.getDescent() - 24) / (double) lineHeight) + 1);
+        List<String> drawLines;
+        if (lines.size() > maxLines) {
+            drawLines = new ArrayList<>(lines.subList(0, maxLines - 1));
+            drawLines.add(ellipsize(fm, lines.get(maxLines - 1), bw - 48));
+        } else {
+            drawLines = lines;
+        }
         int y = by + 70;
-        for (String line : lines) {
+        for (String line : drawLines) {
             g2.drawString(line, bx + 24, y);
             y += lineHeight;
         }
     }
 
     private void drawMonsterPreview(Graphics2D g2) {
+        boolean flip = monster.isFlipHorizontal();
         BufferedImage preview = game.getAssetManager()
-                .getScaledImageFit(monster.getImageFile(), 160, 160);
+                .getScaledImageFitFlipped(monster.getImageFile(), 160, 160, flip);
         if (preview == null) {
             preview = game.getAssetManager()
-                    .getScaledImageFit(monster.getLegacyImageFile(), 160, 160);
+                    .getScaledImageFitFlipped(monster.getLegacyImageFile(), 160, 160, flip);
         }
         int x = 1060;
         int y = 380;

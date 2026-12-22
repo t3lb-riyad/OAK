@@ -126,6 +126,7 @@ public class VictoryPanel extends ScaledGamePanel {
         confetti.clear();
         seedConfetti();
         // Fresh data is read from GestionJeu/selectedHero during paint (no cached summary fields).
+        game.getSoundManager().playSfx("winning.wav");
         animationTimer.start();
         repaint();
     }
@@ -375,12 +376,15 @@ public class VictoryPanel extends ScaledGamePanel {
 
         g2.setFont(new Font("SansSerif", Font.PLAIN, 15));
         g2.setColor(new Color(235, 240, 250));
+        FontMetrics metrics = g2.getFontMetrics();
         int leftX = REPORT_X + 36;
         int rightX = REPORT_X + REPORT_W / 2 + 20;
+        int leftMax = rightX - leftX - 12;
+        int rightMax = REPORT_X + REPORT_W - 16 - rightX;
         int lineY = REPORT_Y + 62;
         for (int i = 0; i < left.length; i++) {
-            g2.drawString(left[i], leftX, lineY);
-            g2.drawString(right[i], rightX, lineY);
+            g2.drawString(clampText(metrics, left[i], leftMax), leftX, lineY);
+            g2.drawString(clampText(metrics, right[i], rightMax), rightX, lineY);
             lineY += 28;
         }
     }

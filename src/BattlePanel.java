@@ -79,7 +79,7 @@ public class BattlePanel extends ScaledGamePanel {
 
     private final GameWindow gameWindow;
     private final Random random = new Random();
-    private final Timer tickTimer;
+    private Timer tickTimer;
     private final Map<BufferedImage, Integer> footPaddingCache = new WeakHashMap<>();
     private final Map<BufferedImage, BufferedImage> hurtTintCache = new WeakHashMap<>();
 
@@ -102,8 +102,9 @@ public class BattlePanel extends ScaledGamePanel {
     private int wins = 0;
     private int requiredWins = 10;
     private int stageScore = 0;
-    private boolean scoreSaved = false;
+    private boolean resultSaved = false;
     private boolean usedCheat = false;
+    private int stageSessionToken = 0;
 
     private int remainingMs = 0;
     private int roundMaxMs = 1;
@@ -157,7 +158,7 @@ public class BattlePanel extends ScaledGamePanel {
         buildPowerButtons();
         buildOverlayPanel();
 
-        tickTimer = new Timer(TICK_MS, e -> onTick());
+        tickTimer = new Timer(TICK_MS, e -> onTick(-1));
         bindEscape();
 
         typingDispatcher = this::dispatchTypingKey;
@@ -172,6 +173,7 @@ public class BattlePanel extends ScaledGamePanel {
     }
 
     public void startStage(int stageNumber) {
+        stageSessionToken++;
         stopTimers();
         if (stageNumber < 1 || stageNumber > MonsterFactory.TOTAL_STAGES) {
             return;
@@ -202,13 +204,14 @@ public class BattlePanel extends ScaledGamePanel {
         poolIndex = 0;
         wins = 0;
         stageScore = 0;
-        scoreSaved = false;
+        resultSaved = false;
         usedCheat = false;
         requiredWins = hero.getRequiredRounds();
         freezeRemainingMs = 0;
         stageEnded = false;
         paused = false;
         overlay = Overlay.NONE;
+        clearOverlayButtons();
         overlayPanel.setVisible(false);
         updatePauseButton();
         for (int i = 0; i < powerUsed.length; i++) {
@@ -227,6 +230,8 @@ public class BattlePanel extends ScaledGamePanel {
 
         combatPhase = "IDLE";
         phaseElapsed = 0;
+        final int sessionToken = stageSessionToken;
+        tickTimer = new Timer(TICK_MS, e -> onTick(sessionToken));
         startNextRound();
         tickTimer.start();
         installTypingDispatcher();
@@ -234,11 +239,25 @@ public class BattlePanel extends ScaledGamePanel {
     }
 
     public void stopTimers() {
+        stageSessionToken++;
         tickTimer.stop();
         uninstallTypingDispatcher();
     }
 
+    /** Re-installs the typing dispatcher after a Borderless Fullscreen frame swap. */
+    public void onFullscreenToggled() {
+        installTypingDispatcher();
+        int token = stageSessionToken;
+        SwingUtilities.invokeLater(() -> {
+            if (token == stageSessionToken && isShowing()) {
+                requestTypingFocus();
+            }
+        });
+    }
+
     private void startNextRound() {
+        animationLocked = false;
+        roundActive = false;
         if (challengePool.isEmpty()) {
             return;
         }
@@ -246,7 +265,7 @@ public class BattlePanel extends ScaledGamePanel {
             poolIndex = 0;
             Collections.shuffle(challengePool, random);
         }
-        currentChallenge = challengePool.get(poolIndex++);
+        currentChallenge = new Challenge(challengePool.get(poolIndex++));
         activeAnswer = currentChallenge.getAnswer() == null ? "" : currentChallenge.getAnswer();
         if (monster instanceof BossMonster) {
             ((BossMonster) monster).advanceRound();
@@ -259,8 +278,13 @@ public class BattlePanel extends ScaledGamePanel {
         submittedCorrect = false;
         maskRemainingMs = monster.getMaskDelayMs();
         freezeRemainingMs = 0;
-        remainingMs = (monster.getBaseTimeSeconds() + hero.getBaseTimeBonus()
-                + hero.consumeNextRoundBonusTime()) * 1000;
+        Difficulty difficulty = gameWindow.getGestionJeu().getDifficulty();
+        int rawRoundTime = monster.getBaseTimeSeconds()
+                - difficulty.getTimePenaltySeconds()
+                + hero.getBaseTimeBonus()
+                + hero.consumeNextRoundBonusTime();
+        int roundTimeSeconds = Math.max(3, rawRoundTime);
+        remainingMs = roundTimeSeconds * 1000;
         roundMaxMs = Math.max(1, remainingMs);
         roundActive = true;
         animationLocked = false;
@@ -294,7 +318,7 @@ public class BattlePanel extends ScaledGamePanel {
             public void insertString(FilterBypass fb, int offset, String text, AttributeSet attrs)
                     throws BadLocationException {
                 if (text != null) {
-                    super.insertString(fb, offset, text.replace("\n", "").replace("\r", ""), attrs);
+                    super.insertString(fb, offset, sanitizeTypedText(text), attrs);
                 }
             }
 
@@ -302,7 +326,7 @@ public class BattlePanel extends ScaledGamePanel {
             public void replace(FilterBypass fb, int offset, int length, String text, AttributeSet attrs)
                     throws BadLocationException {
                 if (text != null) {
-                    super.replace(fb, offset, length, text.replace("\n", "").replace("\r", ""), attrs);
+                    super.replace(fb, offset, length, sanitizeTypedText(text), attrs);
                 }
             }
         });
@@ -332,6 +356,55 @@ public class BattlePanel extends ScaledGamePanel {
                 submitAnswer();
             }
         });
+        bindPowerShortcut(inputMap, actionMap, KeyEvent.VK_C, "oak-power-freeze", 2);
+        bindPowerShortcut(inputMap, actionMap, KeyEvent.VK_V, "oak-power-time", 0);
+        bindPowerShortcut(inputMap, actionMap, KeyEvent.VK_A, "oak-power-heal", 1);
+    }
+
+    private void bindPowerShortcut(InputMap inputMap, ActionMap actionMap,
+                                   int keyCode, String actionName, final int powerIndex) {
+        inputMap.put(KeyStroke.getKeyStroke(keyCode, KeyEvent.CTRL_DOWN_MASK), actionName);
+        actionMap.put(actionName, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (!isShowing() || !roundActive || paused || animationLocked
+                        || stageEnded || overlay != Overlay.NONE) {
+                    return;
+                }
+                usePower(powerIndex);
+            }
+        });
+    }
+
+    private static String sanitizeTypedText(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        StringBuilder clean = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == '\n' || ch == '\r') {
+                continue;
+            }
+            if (ch < 0x20 || ch == 0x7F) {
+                continue;
+            }
+            clean.append(ch);
+        }
+        return clean.toString();
+    }
+
+    private static int powerIndexForShortcut(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.VK_C:
+                return 2;
+            case KeyEvent.VK_V:
+                return 0;
+            case KeyEvent.VK_A:
+                return 1;
+            default:
+                return -1;
+        }
     }
 
     private void buildPauseButton() {
@@ -404,11 +477,12 @@ public class BattlePanel extends ScaledGamePanel {
 
     private void buildPowerButtons() {
         String[] labels = { "Time +5s", "Heal +1", "Freeze 5s" };
+        String[] shortcuts = { "Ctrl+V", "Ctrl+A", "Ctrl+C" };
         int[] xs = { 30, 120, 210 };
         for (int i = 0; i < 3; i++) {
             final int index = i;
-            PowerButton button = new PowerButton(labels[i], null);
-            setScaledBounds(button, xs[i], 72, 90, 52);
+            PowerButton button = new PowerButton(labels[i], shortcuts[i], null);
+            setScaledBounds(button, xs[i], 72, 90, 68);
             button.addActionListener(e -> usePower(index));
             powerButtons[i] = button;
             add(button);
@@ -534,7 +608,12 @@ public class BattlePanel extends ScaledGamePanel {
                 inputPane.requestFocusInWindow();
             }
         } else {
-            SwingUtilities.invokeLater(this::requestTypingFocus);
+            int token = stageSessionToken;
+            SwingUtilities.invokeLater(() -> {
+                if (token == stageSessionToken) {
+                    requestTypingFocus();
+                }
+            });
         }
     }
 
@@ -543,6 +622,7 @@ public class BattlePanel extends ScaledGamePanel {
             KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(typingDispatcher);
             dispatcherInstalled = true;
         }
+        installPowerShortcuts();
     }
 
     private void uninstallTypingDispatcher() {
@@ -550,6 +630,7 @@ public class BattlePanel extends ScaledGamePanel {
             KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(typingDispatcher);
             dispatcherInstalled = false;
         }
+        uninstallPowerShortcuts();
     }
 
     private boolean dispatchTypingKey(KeyEvent e) {
@@ -568,11 +649,21 @@ public class BattlePanel extends ScaledGamePanel {
         }
         int id = e.getID();
         int code = e.getKeyCode();
+        boolean pressed = id == KeyEvent.KEY_PRESSED;
         boolean isTyped = id == KeyEvent.KEY_TYPED;
-        boolean isBackspace = id == KeyEvent.KEY_PRESSED && code == KeyEvent.VK_BACK_SPACE;
-        boolean isEnter = id == KeyEvent.KEY_PRESSED && code == KeyEvent.VK_ENTER;
-        boolean isNav = id == KeyEvent.KEY_PRESSED && (code == KeyEvent.VK_LEFT || code == KeyEvent.VK_RIGHT);
-        if (!isTyped && !isBackspace && !isEnter && !isNav) {
+        if (pressed && e.isControlDown() && !e.isAltDown() && !e.isMetaDown()) {
+            int powerIndex = powerIndexForShortcut(code);
+            if (powerIndex >= 0) {
+                usePower(powerIndex);
+                return true;
+            }
+        }
+        boolean isBackspace = pressed && code == KeyEvent.VK_BACK_SPACE;
+        boolean isDelete = pressed && code == KeyEvent.VK_DELETE;
+        boolean isEnter = pressed && code == KeyEvent.VK_ENTER;
+        boolean isNav = pressed && (code == KeyEvent.VK_LEFT || code == KeyEvent.VK_RIGHT
+                || code == KeyEvent.VK_HOME || code == KeyEvent.VK_END);
+        if (!isTyped && !isBackspace && !isDelete && !isEnter && !isNav) {
             return false;
         }
         if (isTyped) {
@@ -594,12 +685,14 @@ public class BattlePanel extends ScaledGamePanel {
             submitAnswer();
             return true;
         }
-        if (isBackspace) {
+        if (isBackspace || isDelete) {
             try {
                 StyledDocument doc = inputPane.getStyledDocument();
                 int pos = inputPane.getCaretPosition();
-                if (pos > 0 && doc.getLength() > 0) {
+                if (isBackspace && pos > 0 && doc.getLength() > 0) {
                     doc.remove(pos - 1, 1);
+                } else if (isDelete && pos < doc.getLength()) {
+                    doc.remove(pos, 1);
                 }
             } catch (BadLocationException ex) {
                 // ignore
@@ -607,11 +700,16 @@ public class BattlePanel extends ScaledGamePanel {
             return true;
         }
         if (isNav) {
+            int length = inputPane.getStyledDocument().getLength();
             int pos = inputPane.getCaretPosition();
-            if (code == KeyEvent.VK_LEFT) {
+            if (code == KeyEvent.VK_HOME) {
+                inputPane.setCaretPosition(0);
+            } else if (code == KeyEvent.VK_END) {
+                inputPane.setCaretPosition(length);
+            } else if (code == KeyEvent.VK_LEFT) {
                 inputPane.setCaretPosition(Math.max(0, pos - 1));
             } else {
-                inputPane.setCaretPosition(Math.min(inputPane.getStyledDocument().getLength(), pos + 1));
+                inputPane.setCaretPosition(Math.min(length, pos + 1));
             }
             return true;
         }
@@ -625,9 +723,10 @@ public class BattlePanel extends ScaledGamePanel {
     }
 
     private void bindEscape() {
-        getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
-                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "oak-pause");
-        getActionMap().put("oak-pause", new AbstractAction() {
+        InputMap inputMap = getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ActionMap actionMap = getActionMap();
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "oak-pause");
+        actionMap.put("oak-pause", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
                 togglePause();
@@ -635,16 +734,36 @@ public class BattlePanel extends ScaledGamePanel {
         });
     }
 
+    private void installPowerShortcuts() {
+        InputMap inputMap = getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ActionMap actionMap = getActionMap();
+        bindPowerShortcut(inputMap, actionMap, KeyEvent.VK_C, "oak-power-freeze", 2);
+        bindPowerShortcut(inputMap, actionMap, KeyEvent.VK_V, "oak-power-time", 0);
+        bindPowerShortcut(inputMap, actionMap, KeyEvent.VK_A, "oak-power-heal", 1);
+    }
+
+    private void uninstallPowerShortcuts() {
+        InputMap inputMap = getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ActionMap actionMap = getActionMap();
+        unbindPowerShortcut(inputMap, actionMap, KeyEvent.VK_C, "oak-power-freeze");
+        unbindPowerShortcut(inputMap, actionMap, KeyEvent.VK_V, "oak-power-time");
+        unbindPowerShortcut(inputMap, actionMap, KeyEvent.VK_A, "oak-power-heal");
+    }
+
+    private void unbindPowerShortcut(InputMap inputMap, ActionMap actionMap,
+                                     int keyCode, String actionName) {
+        inputMap.remove(KeyStroke.getKeyStroke(keyCode, KeyEvent.CTRL_DOWN_MASK));
+        actionMap.remove(actionName);
+    }
+
     private void togglePause() {
         if (stageEnded) {
             return;
         }
         if (overlay == Overlay.PAUSE) {
-            overlay = Overlay.NONE;
-            overlayPanel.setVisible(false);
+            hideOverlay();
             paused = false;
             pauseButton.setText("");
-            requestTypingFocus();
         } else if (overlay == Overlay.NONE) {
             paused = true;
             showOverlay(Overlay.PAUSE);
@@ -692,12 +811,13 @@ public class BattlePanel extends ScaledGamePanel {
             submittedCorrect = true;
             recolorInput();
             alertText = "Secret Code Activated!";
-            gameWindow.getSoundManager().playSfx("sfx_win.wav");
+            gameWindow.getSoundManager().playSfx("right_answer.wav");
             usedCheat = true;
             stageScore = 0;
             wins = requiredWins;
             roundActive = false;
             animationLocked = true;
+            commitStageResult();
             beginMonsterDefeat();
             return;
         }
@@ -712,10 +832,13 @@ public class BattlePanel extends ScaledGamePanel {
         submittedCorrect = true;
         recolorInput();
         alertText = "Correct!";
-        gameWindow.getSoundManager().playSfx("sfx_hit.wav");
+        gameWindow.getSoundManager().playSfx("right_answer.wav");
         roundActive = false;
         animationLocked = true;
-        stageScore += 100 + Math.max(0, remainingMs / 1000) * 10;
+        Difficulty difficulty = gameWindow.getGestionJeu().getDifficulty();
+        int roundPoints = (int) Math.round(
+                (100 + Math.max(0, remainingMs / 1000) * 10) * difficulty.getScoreMultiplier());
+        stageScore += roundPoints;
         hero.onCorrectAnswer();
         hero.setState(EtatPersonnage.ATTACK);
         combatPhase = "HERO_ATTACK";
@@ -723,6 +846,22 @@ public class BattlePanel extends ScaledGamePanel {
         impactApplied = false;
         attackFrame = 0;
         projectiles.add(new Projectile(true, 290, GROUND_Y - 150, 36));
+        if (wins + 1 >= requiredWins) {
+            commitStageResult();
+        }
+    }
+
+    /** Saves the stage outcome strictly once, immediately upon resolving the win. */
+    private void commitStageResult() {
+        if (resultSaved) {
+            return;
+        }
+        resultSaved = true;
+        if (usedCheat) {
+            gameWindow.getGestionJeu().recordCheatStageClear(stageNumber);
+        } else {
+            gameWindow.getGestionJeu().recordStageClear(stageNumber, stageScore);
+        }
     }
 
     private void onWrongAnswer() {
@@ -738,7 +877,7 @@ public class BattlePanel extends ScaledGamePanel {
     }
 
     private void onAttackMiss() {
-        gameWindow.getSoundManager().playSfx("sfx_damage.wav");
+        gameWindow.getSoundManager().playSfx("hurt_pl.wav");
         roundActive = false;
         animationLocked = true;
         combatPhase = "MONSTER_ATTACK";
@@ -760,7 +899,10 @@ public class BattlePanel extends ScaledGamePanel {
         phaseElapsed = 0;
     }
 
-    private void onTick() {
+    private void onTick(int sessionToken) {
+        if (sessionToken != stageSessionToken) {
+            return;
+        }
         if (stageEnded || overlay == Overlay.PAUSE) {
             repaint();
             return;
@@ -812,7 +954,7 @@ public class BattlePanel extends ScaledGamePanel {
         currentChallenge.setSabotaged(true);
         sabotageTriggered = true;
         alertText = "Sabotage! Letter #" + (changedIndex + 1) + " changed to '" + newChar
-                + "' — fix with Arrow Keys!";
+                + "' — use arrows & type '" + newChar + "'!";
         formattedDisplay = reflectSabotageInDisplay(formattedDisplay, oldChar, newChar, changedIndex);
         recolorInput();
     }
@@ -986,15 +1128,7 @@ public class BattlePanel extends ScaledGamePanel {
             if (phaseElapsed >= 750) {
                 stageEnded = true;
                 if (stageNumber >= 10) {
-                    if (!scoreSaved) {
-                        scoreSaved = true;
-                        if (usedCheat) {
-                            gameWindow.getGestionJeu().recordCheatStageClear(stageNumber);
-                        } else {
-                            gameWindow.getGestionJeu().recordStageClear(stageNumber, stageScore);
-                        }
-                        gameWindow.getSoundManager().playSfx("sfx_win.wav");
-                    }
+                    // Result was already committed when the win was resolved.
                     stopTimers();
                     gameWindow.showVictory();
                 } else {
@@ -1044,12 +1178,20 @@ public class BattlePanel extends ScaledGamePanel {
     }
 
     private void showOverlay(Overlay type) {
+        if (type == Overlay.GAME_OVER || type == Overlay.STAGE_CLEAR) {
+            tickTimer.stop();
+        }
         overlay = type;
+        clearOverlayButtons();
         overlayPanel.setVisible(true);
         overlayTitle.setText(type == Overlay.PAUSE ? "PAUSED"
                 : type == Overlay.GAME_OVER ? "GAME OVER" : "STAGE CLEAR!");
-        for (JButton button : overlayButtons) {
-            button.setVisible(false);
+
+        if (type == Overlay.GAME_OVER) {
+            gameWindow.getSoundManager().pauseMusic();
+            gameWindow.getSoundManager().playSfx("game_over_pl.wav");
+        } else if (type == Overlay.STAGE_CLEAR && stageNumber < 10) {
+            gameWindow.getSoundManager().playSfx("level_up.wav");
         }
 
         if (type == Overlay.PAUSE) {
@@ -1063,15 +1205,6 @@ public class BattlePanel extends ScaledGamePanel {
             setupOverlayButton(0, "Retry", e -> startStage(stageNumber));
             setupOverlayButton(1, "Map", e -> gameWindow.showMap());
         } else {
-            if (!scoreSaved) {
-                scoreSaved = true;
-                if (usedCheat) {
-                    gameWindow.getGestionJeu().recordCheatStageClear(stageNumber);
-                } else {
-                    gameWindow.getGestionJeu().recordStageClear(stageNumber, stageScore);
-                }
-                gameWindow.getSoundManager().playSfx("sfx_win.wav");
-            }
             int unlocked = gameWindow.getGestionJeu().getUnlockedStage();
             overlaySummary.setText("<html>Stage score: " + stageScore
                     + "<br/>Total score: " + gameWindow.getGestionJeu().getTotalScore()
@@ -1083,6 +1216,7 @@ public class BattlePanel extends ScaledGamePanel {
             }
             setupOverlayButton(1, "Map", e -> gameWindow.showMap());
         }
+        focusPrimaryOverlayButton();
         repaint();
     }
 
@@ -1095,7 +1229,42 @@ public class BattlePanel extends ScaledGamePanel {
         }
         button.addActionListener(listener);
         button.setVisible(true);
+        button.setFocusable(true);
         layoutOverlayButtons();
+    }
+
+    private void clearOverlayButtons() {
+        for (JButton button : overlayButtons) {
+            if (button != null) {
+                button.setVisible(false);
+                button.setFocusable(false);
+            }
+        }
+    }
+
+    private void hideOverlay() {
+        overlay = Overlay.NONE;
+        clearOverlayButtons();
+        overlayPanel.setVisible(false);
+        requestTypingFocus();
+    }
+
+    private void focusPrimaryOverlayButton() {
+        JButton primary = null;
+        for (JButton button : overlayButtons) {
+            if (button != null && button.isVisible()) {
+                primary = button;
+                break;
+            }
+        }
+        final JButton target = primary;
+        int token = stageSessionToken;
+        SwingUtilities.invokeLater(() -> {
+            if (token == stageSessionToken && overlay != Overlay.NONE
+                    && target != null && target.isShowing()) {
+                target.requestFocusInWindow();
+            }
+        });
     }
 
     private void updatePauseButton() {
@@ -1107,7 +1276,12 @@ public class BattlePanel extends ScaledGamePanel {
             return;
         }
         stylingInProgress = true;
+        int token = stageSessionToken;
         SwingUtilities.invokeLater(() -> {
+            if (token != stageSessionToken) {
+                stylingInProgress = false;
+                return;
+            }
             try {
                 StyledDocument document = inputPane.getStyledDocument();
                 String typed = inputPane.getText();
@@ -1263,12 +1437,13 @@ public class BattlePanel extends ScaledGamePanel {
         if (m == null) {
             return null;
         }
-        BufferedImage image = gameWindow.getAssetManager().getScaledImageFit(
+        boolean flip = m.isFlipHorizontal();
+        BufferedImage image = gameWindow.getAssetManager().getScaledImageFitFlipped(
                 m.getFrameFilename(idleFrameValue, attackFrameValue),
-                m.getDisplayWidth(), m.getDisplayHeight());
+                m.getDisplayWidth(), m.getDisplayHeight(), flip);
         if (image == null) {
-            image = gameWindow.getAssetManager().getScaledImageFit(
-                    m.getLegacyImageFile(), m.getDisplayWidth(), m.getDisplayHeight());
+            image = gameWindow.getAssetManager().getScaledImageFitFlipped(
+                    m.getLegacyImageFile(), m.getDisplayWidth(), m.getDisplayHeight(), flip);
         }
         return image;
     }
@@ -1392,7 +1567,7 @@ public class BattlePanel extends ScaledGamePanel {
 
         g2.setFont(new Font("SansSerif", Font.BOLD, 17));
         g2.setColor(Color.WHITE);
-        g2.drawString(hero.getShortName(), 22, 32);
+        g2.drawString(clampText(g2.getFontMetrics(), hero.getShortName(), 50), 22, 32);
         drawHeartsHealth(g2, 78, 42, hero.getCurrentHpSegments(), hero.getMaxHpSegments());
 
         String title = "Stage " + stageNumber + " — " + monster.getName();
@@ -1420,12 +1595,24 @@ public class BattlePanel extends ScaledGamePanel {
                 : Math.max(0, remainingMs / 1000) + "s";
         g2.setFont(new Font("SansSerif", Font.BOLD, 13));
         g2.setColor(Color.WHITE);
-        g2.drawString(timeText, barX + 306, barY + 12);
+        g2.drawString(clampText(g2.getFontMetrics(), timeText, 120), barX + 306, barY + 12);
+
+        Difficulty hudDifficulty = gameWindow.getGestionJeu().getDifficulty();
+        g2.setFont(new Font("SansSerif", Font.BOLD, 12));
+        if (hudDifficulty == Difficulty.HARD) {
+            g2.setColor(new Color(255, 120, 120));
+        } else if (hudDifficulty == Difficulty.NORMAL) {
+            g2.setColor(new Color(255, 215, 0));
+        } else {
+            g2.setColor(new Color(150, 230, 170));
+        }
+        drawCentered(g2, "Difficulty: " + hudDifficulty.getLabel(), CANVAS_WIDTH / 2, 118);
 
         int rightX = 960;
         g2.setFont(new Font("SansSerif", Font.BOLD, 15));
         g2.setColor(Color.WHITE);
-        g2.drawString(monster.getName(), rightX, 32);
+        g2.drawString(clampText(g2.getFontMetrics(), monster.getName(),
+                CANVAS_WIDTH - rightX - 20), rightX, 32);
         double remainingRatio = Math.max(0.0, (double) (requiredWins - wins) / requiredWins);
         int hpPercent = (int) Math.round(remainingRatio * 100.0);
         g2.setColor(new Color(40, 46, 54));
@@ -1438,12 +1625,13 @@ public class BattlePanel extends ScaledGamePanel {
             g2.setPaint(null);
         }
         g2.setColor(Color.WHITE);
-        g2.drawString(hpPercent + "% HP", rightX + 90, 59);
+        g2.drawString(clampText(g2.getFontMetrics(), hpPercent + "% HP", 100), rightX + 90, 59);
     }
 
     private void drawCentered(Graphics2D g2, String text, int centerX, int y) {
         FontMetrics metrics = g2.getFontMetrics();
-        g2.drawString(text, centerX - metrics.stringWidth(text) / 2, y);
+        String clamped = clampText(metrics, text, CANVAS_WIDTH - 40);
+        g2.drawString(clamped, centerX - metrics.stringWidth(clamped) / 2, y);
     }
 
     private void drawHeartsHealth(Graphics2D g2, int x, int y, int current, int max) {
@@ -1735,17 +1923,19 @@ public class BattlePanel extends ScaledGamePanel {
         }
     }
 
-    /** Borderless power icon above a centered, shadowed label. */
+    /** Borderless power icon above centered, shadowed labels. */
     private static class PowerButton extends JButton {
 
         private final String label;
+        private final String shortcut;
         private ImageIcon icon;
         private boolean dimmed;
         private boolean hovering;
 
-        PowerButton(String label, BufferedImage image) {
+        PowerButton(String label, String shortcut, BufferedImage image) {
             super();
             this.label = label;
+            this.shortcut = shortcut;
             this.icon = image == null ? null : new ImageIcon(image);
             setFont(new Font("SansSerif", Font.BOLD, 11));
             setBorderPainted(false);
@@ -1786,7 +1976,7 @@ public class BattlePanel extends ScaledGamePanel {
             try {
                 if (hovering && !dimmed) {
                     g2.setColor(new Color(255, 220, 70, 55));
-                    g2.fillRoundRect(1, 1, getWidth() - 2, 44, 12, 12);
+                    g2.fillRoundRect(1, 1, getWidth() - 2, Math.max(44, getHeight() - 10), 12, 12);
                 }
                 g2.setComposite(java.awt.AlphaComposite.getInstance(
                         java.awt.AlphaComposite.SRC_OVER, dimmed ? 0.4f : 1f));
@@ -1801,6 +1991,17 @@ public class BattlePanel extends ScaledGamePanel {
                 g2.drawString(label, x + 1, baseline + 1);
                 g2.setColor(Color.WHITE);
                 g2.drawString(label, x, baseline);
+
+                Font shortcutFont = getFont().deriveFont(Font.PLAIN, Math.max(9f, getFont().getSize2D() - 1f));
+                g2.setFont(shortcutFont);
+                FontMetrics sfm = g2.getFontMetrics();
+                String shortcutText = "[" + shortcut + "]";
+                int sx = (getWidth() - sfm.stringWidth(shortcutText)) / 2;
+                int sBaseline = baseline + sfm.getAscent() + 2;
+                g2.setColor(new Color(0, 0, 0, 160));
+                g2.drawString(shortcutText, sx + 1, sBaseline + 1);
+                g2.setColor(new Color(255, 230, 140));
+                g2.drawString(shortcutText, sx, sBaseline);
             } finally {
                 g2.dispose();
             }

@@ -11,12 +11,14 @@ public class CodeMonster extends Monstre {
         super(9, NAME, 28, HINT);
         setLevelTitle(TITLE);
         setLevelSubtitle(SUBTITLE);
+        setFlipHorizontal(true);
     }
 
     public CodeMonster(int displayWidth, int displayHeight) {
         super(9, NAME, 28, HINT, displayWidth, displayHeight);
         setLevelTitle(TITLE);
         setLevelSubtitle(SUBTITLE);
+        setFlipHorizontal(true);
     }
 
     @Override

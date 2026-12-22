@@ -12,9 +12,10 @@ import javax.imageio.ImageIO;
 
 /**
  * Loads, caches and derives images from assets/images.
- * {@code getImage}, {@code getScaledImage}, {@code getScaledImageFit} and
- * {@code createTintedImage} all memoize their results (including misses), so
- * repeated calls never re-read or re-scale the same asset.
+ * {@code getImage}, {@code getScaledImage}, {@code getScaledImageFit},
+ * {@code getScaledImageFitFlipped} and {@code createTintedImage} all memoize
+ * their results (including misses), so repeated calls never re-read or
+ * re-scale the same asset.
  * Missing files never propagate an exception: a single short warning is
  * printed to System.err and null is returned.
  */
@@ -114,6 +115,40 @@ public class AssetManager {
 
         derivedCache.put(key, scaled);
         return scaled;
+    }
+
+    /** Returns a memoized horizontally mirrored copy of the fitted image. */
+    public BufferedImage getScaledImageFitFlipped(String filename, int maxWidth, int maxHeight,
+                                                  boolean flipHorizontal) {
+        if (!flipHorizontal) {
+            return getScaledImageFit(filename, maxWidth, maxHeight);
+        }
+        if (maxWidth <= 0 || maxHeight <= 0) {
+            return null;
+        }
+        String key = "fit_flip|" + filename + "|" + maxWidth + "x" + maxHeight;
+        if (derivedCache.containsKey(key)) {
+            return derivedCache.get(key);
+        }
+
+        BufferedImage source = getScaledImageFit(filename, maxWidth, maxHeight);
+        if (source == null) {
+            derivedCache.put(key, null);
+            return null;
+        }
+        int width = source.getWidth();
+        int height = source.getHeight();
+        BufferedImage flipped = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = flipped.createGraphics();
+        try {
+            applyQualityHints(g);
+            g.drawImage(source, width, 0, -width, height, null);
+        } finally {
+            g.dispose();
+        }
+
+        derivedCache.put(key, flipped);
+        return flipped;
     }
 
     /**

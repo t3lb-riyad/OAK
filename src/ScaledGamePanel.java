@@ -1,5 +1,6 @@
 import java.awt.Component;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -57,6 +58,34 @@ public abstract class ScaledGamePanel extends JPanel {
     protected int logicalMouseY(int physicalY) {
         double scale = uiScale();
         return scale <= 0 ? physicalY : (int) Math.round(physicalY / scale);
+    }
+
+    /** Truncates text with "..." so it fits the available FontMetrics width. */
+    protected static String clampText(FontMetrics metrics, String text, int maxWidth) {
+        if (text == null) {
+            return "";
+        }
+        if (metrics == null || maxWidth <= 0 || metrics.stringWidth(text) <= maxWidth) {
+            return text;
+        }
+        return ellipsize(metrics, text, maxWidth);
+    }
+
+    /** Always appends "..." to indicate additional hidden content. */
+    protected static String ellipsize(FontMetrics metrics, String text, int maxWidth) {
+        String suffix = "...";
+        String value = text == null ? "" : text;
+        if (metrics == null || maxWidth <= 0) {
+            return suffix;
+        }
+        if (metrics.stringWidth(value + suffix) <= maxWidth) {
+            return value + suffix;
+        }
+        int limit = maxWidth - metrics.stringWidth(suffix);
+        while (!value.isEmpty() && metrics.stringWidth(value) > limit) {
+            value = value.substring(0, value.length() - 1);
+        }
+        return value + suffix;
     }
 
     protected void applyLogicalTransform(Graphics2D g2) {

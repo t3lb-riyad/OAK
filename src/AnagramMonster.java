@@ -20,12 +20,14 @@ public class AnagramMonster extends Monstre {
         super(8, NAME, 22, HINT);
         setLevelTitle(TITLE);
         setLevelSubtitle(SUBTITLE);
+        setFlipHorizontal(true);
     }
 
     public AnagramMonster(int displayWidth, int displayHeight) {
         super(8, NAME, 22, HINT, displayWidth, displayHeight);
         setLevelTitle(TITLE);
         setLevelSubtitle(SUBTITLE);
+        setFlipHorizontal(true);
     }
 
     @Override

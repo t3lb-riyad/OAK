@@ -16,11 +16,11 @@ public class MapPanel extends ScaledGamePanel {
 
     // Exact centers/radii detected from bg_university_map.jpg scaled to 1280x720.
     // Badges 1-10 are all baked into the map art (badge 10 is baked in near the top; no extra node needed).
-    // Mapping (stage -> center,radius) verified from baked-in digit shapes/positions:
+    // Mapping (stage -> center,radius) follows the baked-in digit shapes/positions:
     // 1=(414,509,r23), 2=(436,574,r23), 3=(512,253,r23), 4=(448,637,r23), 5=(852,625,r23),
-    // 6=(667,620,r23), 7=(884,308,r23), 8=(934,403,r23), 9=(858,238,r23), 10=(604,43,r24).
-    private static final int[] NODE_X = { 414, 436, 512, 448, 852, 667, 884, 934, 858, 604 };
-    private static final int[] NODE_Y = { 509, 574, 253, 637, 625, 620, 308, 403, 238, 43 };
+    // 6=(934,403,r23), 7=(884,308,r23), 8=(858,238,r23), 9=(667,620,r23), 10=(604,43,r24).
+    private static final int[] NODE_X = { 414, 436, 512, 448, 852, 934, 884, 858, 667, 604 };
+    private static final int[] NODE_Y = { 509, 574, 253, 637, 625, 403, 308, 238, 620, 43 };
     private static final int[] NODE_R = { 23, 23, 23, 23, 23, 23, 23, 23, 23, 24 };
 
     private static final int BANNER_X = 730;

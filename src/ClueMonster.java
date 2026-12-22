@@ -11,12 +11,14 @@ public class ClueMonster extends Monstre {
         super(7, NAME, 22, HINT);
         setLevelTitle(TITLE);
         setLevelSubtitle(SUBTITLE);
+        setFlipHorizontal(true);
     }
 
     public ClueMonster(int displayWidth, int displayHeight) {
         super(7, NAME, 22, HINT, displayWidth, displayHeight);
         setLevelTitle(TITLE);
         setLevelSubtitle(SUBTITLE);
+        setFlipHorizontal(true);
     }
 
     @Override

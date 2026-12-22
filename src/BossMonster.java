@@ -1,29 +1,24 @@
 /**
- * Stage 10 boss: combines the earlier mechanics without duplicating their
- * logic. Clue and anagram formatting are reused by composition; the memory
- * mask and sabotage come from the inherited Monstre helpers.
+ * Stage 10 boss: long words shown verbatim, with no masking, sabotage,
+ * clue blanks or anagram scrambling.
  *
- * Alternating dual phase:
- *   even round -> clue formatting + memory + sabotage
- *   odd  round -> anagram formatting + memory + sabotage
+ * The round counter and mode label are retained for BattlePanel compatibility.
  */
 public class BossMonster extends Monstre {
 
+    /** Legacy labels retained because BattlePanel still references CLUE_MODE. */
     public static final String CLUE_MODE = "CLUE + MEMORY + SABOTAGE";
     public static final String ANAGRAM_MODE = "ANAGRAM + MEMORY + SABOTAGE";
+    public static final String LONG_WORDS_MODE = "LONG WORDS — FINAL BOSS";
 
     private static final String TITLE = "LEVEL 10 — The Ultimate Challenge";
     private static final String SUBTITLE = "Final battle";
     private static final String HINT =
-            "This is it! The strongest monster combines every trick you've faced so far. "
-                    + "Missing letters, changing words, scrambled letters, and incredibly long challenges await. "
-                    + "Use everything you've learned and prepare for the ultimate battle!";
-
-    private final ClueMonster clueHelper = new ClueMonster();
-    private final AnagramMonster anagramHelper = new AnagramMonster();
+            "This is it! The strongest monster challenges you with the longest words in the university. "
+                    + "Stay focused and type every word accurately before time runs out to win the ultimate battle!";
 
     private int roundCounter = 0;
-    private String currentModeLabel = CLUE_MODE;
+    private String currentModeLabel = LONG_WORDS_MODE;
 
     public BossMonster() {
         super(10, "OAK Overlord", 30, HINT, 300, 300);
@@ -33,37 +28,23 @@ public class BossMonster extends Monstre {
 
     @Override
     public boolean usesSabotage() {
-        return true;
+        return false;
     }
 
     @Override
     public boolean usesMemoryMask() {
-        return true;
+        return false;
     }
 
-    @Override
-    public int getMaskDelayMs() {
-        return 3000;
-    }
-
-    @Override
-    public double getMaskRatio() {
-        return 0.35;
-    }
-
-    /** Pure formatting: repeated calls never change the boss round or mode. */
     @Override
     public String formatDisplayText(Challenge raw) {
-        if (roundCounter % 2 == 0) {
-            return clueHelper.formatDisplayText(raw);
-        }
-        return anagramHelper.formatDisplayText(raw);
+        return raw == null || raw.getDisplayText() == null ? "" : raw.getDisplayText();
     }
 
-    /** Advances the dual phase exactly once per new battle round. */
+    /** Advances the round counter without changing the long-words-only mode. */
     public void advanceRound() {
         roundCounter++;
-        currentModeLabel = roundCounter % 2 == 0 ? CLUE_MODE : ANAGRAM_MODE;
+        currentModeLabel = LONG_WORDS_MODE;
     }
 
     public String getCurrentModeLabel() {
@@ -76,6 +57,6 @@ public class BossMonster extends Monstre {
 
     public void resetBoss() {
         roundCounter = 0;
-        currentModeLabel = CLUE_MODE;
+        currentModeLabel = LONG_WORDS_MODE;
     }
 }
